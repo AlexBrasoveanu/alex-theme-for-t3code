@@ -1210,10 +1210,10 @@ index 41d7914b..13dabdb3 100644
    );
 diff --git a/apps/web/src/components/sidebar/SidebarUsageCard.tsx b/apps/web/src/components/sidebar/SidebarUsageCard.tsx
 new file mode 100644
-index 00000000..88f8fd27
+index 00000000..63c7b138
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarUsageCard.tsx
-@@ -0,0 +1,770 @@
+@@ -0,0 +1,749 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import {
 +  PROVIDER_DISPLAY_NAMES,
@@ -1225,6 +1225,7 @@ index 00000000..88f8fd27
 +import { useNowMinute } from "../../hooks/useNowMinute";
 +import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 +import { formatCount, formatTokens, makeWindow } from "@t3tools/shared/usageFormat";
++import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 +import {
 +  collectLimitAccounts,
 +  collectLimitPools,
@@ -1516,37 +1517,15 @@ index 00000000..88f8fd27
 +  }
 +}
 +
-+/** Hybrid countdown for inline rows: exact minutes under 6h, rounded hours under 24h, rounded days above. */
++/** Exact countdown matching T3 Code's Usage page (`formatDuration`): `Xd Yh`, `Xh Ym`, or `Ym`. */
 +function formatResetCountdown(
 +  resetAt: number,
 +  now: number,
-+  gt: ReturnType<typeof useGT>,
++  m: ReturnType<typeof useMessages>,
 +): string | null {
 +  const diffMs = resetAt - now;
 +  if (diffMs <= 0) return null;
-+  const totalMinutes = Math.max(1, Math.ceil(diffMs / 60_000));
-+  if (totalMinutes < 60) {
-+    return gt({ context: "short reset countdown in minutes" })`${{ minutes: totalMinutes }}m`;
-+  }
-+  const totalHours = Math.floor(totalMinutes / 60);
-+  const remMinutes = totalMinutes % 60;
-+  if (totalHours < 6) {
-+    if (remMinutes === 0) {
-+      return gt({ context: "short reset countdown in whole hours" })`${{ hours: totalHours }}h`;
-+    }
-+    return gt({
-+      context: "short reset countdown in hours and minutes",
-+    })`${{ hours: totalHours }}h ${{ minutes: remMinutes }}m`;
-+  }
-+  if (totalHours < 24) {
-+    const roundedHours = Math.round(totalMinutes / 60);
-+    if (roundedHours >= 24) {
-+      return gt({ context: "short reset countdown in whole days" })`${{ days: 1 }}d`;
-+    }
-+    return gt({ context: "short reset countdown in whole hours" })`${{ hours: roundedHours }}h`;
-+  }
-+  const roundedDays = Math.max(1, Math.round(totalHours / 24));
-+  return gt({ context: "short reset countdown in whole days" })`${{ days: roundedDays }}d`;
++  return formatDuration(diffMs, m);
 +}
 +
 +/** Always keeps the provider's brand color, with subtle pace hatching. */
@@ -1656,7 +1635,7 @@ index 00000000..88f8fd27
 +    const elapsed = windowElapsedPercent(window, now);
 +    const runOut = weeklyRunOutAt(window, used, now);
 +    const nextReset = window.resets.find((reset) => reset.at > now);
-+    const countdown = nextReset ? formatResetCountdown(nextReset.at, now, gt) : null;
++    const countdown = nextReset ? formatResetCountdown(nextReset.at, now, m) : null;
 +    const resetClock = nextReset
 +      ? formatUpcomingTimestamp(
 +          new Date(nextReset.at).toISOString(),
