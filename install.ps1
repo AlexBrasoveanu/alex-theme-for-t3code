@@ -34,6 +34,28 @@ function Write-Log($msg) {
   Write-Host ("{0} {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $msg)
 }
 
+function Apply-AgentRules {
+  $rulesSrc = Join-Path $ConfigDir "global-agent-rules.md"
+  if (-not (Test-Path $rulesSrc)) { return }
+  $targets = @(
+    (Join-Path $env:USERPROFILE ".codex\AGENTS.md"),
+    (Join-Path $env:USERPROFILE ".claude\CLAUDE.md"),
+    (Join-Path $env:USERPROFILE ".gemini\GEMINI.md")
+  )
+  foreach ($target in $targets) {
+    $parent = Split-Path -Parent $target
+    New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    Copy-Item -Force $rulesSrc $target
+  }
+  $agyRoot = Join-Path $T3State "providers\antigravity"
+  if (Test-Path $agyRoot) {
+    Get-ChildItem -Path $agyRoot -Directory | ForEach-Object {
+      Copy-Item -Force $rulesSrc (Join-Path $_.FullName "GEMINI.md")
+    }
+  }
+  Write-Log "Applied global agent token-efficiency rules (Codex, Claude, Antigravity)"
+}
+
 function Apply-PortableSettings {
   if (-not (Test-Path $ConfigDir)) { throw "No config folder found in $RepoDir." }
   New-Item -ItemType Directory -Force -Path $T3State | Out-Null
@@ -41,6 +63,7 @@ function Apply-PortableSettings {
     $srcFile = Join-Path $ConfigDir $file
     if (Test-Path $srcFile) { Copy-Item -Force $srcFile (Join-Path $T3State $file) }
   }
+  Apply-AgentRules
   Write-Log "Applied portable T3 Code settings from $ConfigDir"
 }
 

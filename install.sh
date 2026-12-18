@@ -57,6 +57,25 @@ APP="$(find_app)"
 
 xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
 
+apply_agent_rules() {
+  local rules_src="$CONFIG_DIR/global-agent-rules.md"
+  [[ -f "$rules_src" ]] || return 0
+  local target
+  for target in \
+    "$HOME/.codex/AGENTS.md" \
+    "$HOME/.claude/CLAUDE.md" \
+    "$HOME/.gemini/GEMINI.md"; do
+    mkdir -p "${target:h}"
+    cp "$rules_src" "$target"
+  done
+  # Also refresh any existing Antigravity private profile inside T3 Code so rules apply immediately.
+  local agy_dir
+  for agy_dir in "$T3_STATE"/providers/antigravity/*(N/); do
+    ln -sf "$HOME/.gemini/GEMINI.md" "$agy_dir/GEMINI.md"
+  done
+  log "✓ Applied global agent token-efficiency rules (Codex, Claude, Antigravity)"
+}
+
 apply_settings() {
   [[ -d "$CONFIG_DIR" ]] || fail "No config/ folder found in $REPO_DIR."
   mkdir -p "$T3_STATE"
@@ -65,6 +84,7 @@ apply_settings() {
       cp "$CONFIG_DIR/$file" "$T3_STATE/$file"
     fi
   done
+  apply_agent_rules
   log "✓ Applied portable T3 Code settings from $CONFIG_DIR"
 }
 
