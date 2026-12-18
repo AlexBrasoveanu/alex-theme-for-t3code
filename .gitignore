@@ -1,0 +1,10 @@
+# Local build & runtime artifacts (generated on each machine)
+src/
+frontend/
+frontend.previous/
+version
+update.log
+.running
+.failed-*
+.DS_Store
+Thumbs.db

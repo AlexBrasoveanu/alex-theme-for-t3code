@@ -1,0 +1,28 @@
+{
+  "projectSettingsFolded": true,
+  "providerDisplayNamesMigrated": true,
+  "enableDeviceSupport": true,
+  "deviceOnboardingCompleted": true,
+  "githubStarPromptDismissed": true,
+  "idleCompaction": "onReturn",
+  "providerInstances": {
+    "codex": {
+      "driver": "codex",
+      "enabled": true,
+      "usageAccess": "allowed",
+      "config": {
+        "setupMode": "existing"
+      }
+    },
+    "antigravity": {
+      "driver": "antigravity",
+      "enabled": true,
+      "usageAccess": "allowed"
+    },
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "enabled": true,
+      "usageAccess": "allowed"
+    }
+  }
+}

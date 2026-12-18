@@ -1,0 +1,2028 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 43b91ff6..7bec16d3 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -1,11 +1,8 @@
+ import { m } from "../i18n/messages";
++import { ThemeUpdateBadge } from "./chat/ThemeUpdateBadge";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { useGT, useMessages, plural, part as gtPart } from "gt-react";
+ import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+-import {
+-  draftRuntimeModeLimitsInstance,
+-  draftSupportedRuntimeModes,
+-} from "./chat/runtimeModeConfig";
+ import { workspaceAreaProps } from "../lib/workspaceFocus";
+ import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+@@ -244,7 +241,6 @@ import {
+   useThreadHandoffBannerItem,
+ } from "./chat/ThreadHandoffBanner";
+ import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
+-import { ComposerContextPermissions } from "./ComposerContextPermissions";
+ import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
+ import { isEditableFocused } from "../lib/editableFocus";
+ import { hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
+@@ -3968,6 +3964,7 @@ export default function ChatView(props: ChatViewProps) {
+       onToggleMaximized={toggleRightPanelMaximizedStable}
+       maximizeShortcutLabel={rightPanelMaximizeShortcutLabel}
+     >
++      <ThemeUpdateBadge />
+       {panelToggleControls}
+     </WorkspaceTitlebarControls>
+   );
+@@ -4420,6 +4417,7 @@ export default function ChatView(props: ChatViewProps) {
+                                 projectName={activeProject?.title}
+                                 compactThreadUnavailable={compactThreadUnavailable}
+                                 compactDisabled={compactDisabled}
++                                contextWindow={activeContextWindow}
+                                 resolvedTheme={resolvedTheme}
+                                 settings={settings}
+                                 keybindings={keybindings}
+@@ -4539,27 +4537,6 @@ export default function ChatView(props: ChatViewProps) {
+                                       : undefined
+                                   }
+                                   availableEnvironments={logicalProjectEnvironments}
+-                                  {...(isServerThread
+-                                    ? {}
+-                                    : {
+-                                        trailing: (
+-                                          <ComposerContextPermissions
+-                                            environmentId={environmentId}
+-                                            runtimeMode={runtimeMode}
+-                                            supportedRuntimeModes={draftSupportedRuntimeModes(
+-                                              activeProviderStatus?.supportedRuntimeModes,
+-                                              multipleModelSelections,
+-                                              providerStatuses,
+-                                            )}
+-                                            instanceId={draftRuntimeModeLimitsInstance(
+-                                              activeProviderStatus?.instanceId,
+-                                              multipleModelSelections,
+-                                            )}
+-                                            cwd={gitCwd}
+-                                            onRuntimeModeChange={handleRuntimeModeChangeStable}
+-                                          />
+-                                        ),
+-                                      })}
+                                 />
+                               </div>
+                             )}
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 40a4e252..8af284c2 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -261,7 +261,11 @@ import {
+   ComposerRestingImagePreviews,
+ } from "./ComposerAttachmentStrip";
+ import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+-import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
++import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
++import { useFormattingLocale } from "../../i18n/I18nProvider";
++import { formatContextWindowTokens } from "../../lib/contextWindow";
++import { ComposerFooterModeControls, ComposerFooterPrimaryActions } from "./ComposerFooterControls";
++import { QuickModelDock } from "./QuickModelDock";
+ import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+ import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
+ import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
+@@ -288,11 +292,18 @@ import { observeResize } from "~/lib/observeResize";
+ const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
+ import { toastManager } from "../ui/toast";
+ import { m as resolveMessage } from "../../i18n/messages";
+-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
++import {
++  ArrowRightIcon,
++  BuildingIcon,
++  ChevronsDownUpIcon,
++  PlayIcon,
++  ReplyIcon,
++} from "lucide-react";
+ import { useNavigate } from "@tanstack/react-router";
+ import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
+ import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
+ import { Button } from "../ui/button";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { closeOpenPopups } from "../ui/open-popups";
+ import { Spinner } from "../ui/spinner";
+ import { useManagedPolicy } from "../../state/managedPolicy";
+@@ -523,6 +534,7 @@ export interface ChatComposerProps {
+ 
+   compactThreadUnavailable: boolean;
+   compactDisabled: boolean;
++  contextWindow?: ContextWindowSnapshot | null | undefined;
+ 
+   resolvedTheme: "light" | "dark";
+   settings: UnifiedSettings;
+@@ -684,6 +696,7 @@ function createComposerCitationVoiceDraft(input: {
+ 
+ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
+   const gt = useGT();
++  const formattingLocale = useFormattingLocale();
+   const m = useMessages();
+   const {
+     composerDraftTarget,
+@@ -731,6 +744,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     projectName,
+     compactThreadUnavailable,
+     compactDisabled,
++    contextWindow,
+     resolvedTheme,
+     settings,
+     keybindings,
+@@ -3199,6 +3213,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+         onModelPickerOpenChange={setIsComposerModelPickerOpen}
+         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
+         getModelDisabledReason={getModelDisabledReason}
++        ellipsisTrigger={!isComposerCollapsedMobile}
+       />
+     </RuntimeModeLimitsTargetContext>
+   );
+@@ -4891,83 +4906,226 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+             // A model download reports in this footer, and its failure opens the setup dialog from it.
+             speechDownload === null &&
+             !speechInput.setup.open ? null : (
+-              <div
+-                data-chat-composer-footer="true"
+-                className={cn(
+-                  "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
+-                  pendingUserInputs.length > 0 && "pt-2",
+-                  showMobilePendingAnswerActions &&
+-                    speechInput.state.phase === "idle" &&
+-                    "hidden sm:flex",
+-                )}
+-              >
+-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
++              <div className="flex min-w-0 flex-col">
+                 <div
+-                  data-chat-composer-actions="right"
+-                  data-chat-composer-transition-actions="true"
+-                  data-chat-composer-primary-actions-compact={
+-                    isComposerPrimaryActionsCompact ? "true" : "false"
+-                  }
+-                  className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
++                  data-chat-composer-footer="true"
++                  className={cn(
++                    "flex min-w-0 flex-nowrap items-center justify-between gap-2 overflow-visible px-2 pb-1.5",
++                    pendingUserInputs.length > 0 && "pt-2",
++                    showMobilePendingAnswerActions &&
++                      speechInput.state.phase === "idle" &&
++                      "hidden sm:flex",
++                  )}
+                 >
++                  <div className="flex min-w-0 items-center gap-1">
++                    {composerAttachButton}
++                    {!compactThreadUnavailable && activeThreadId
++                      ? (() => {
++                          const maxTokens =
++                            contextWindow?.maxTokens != null && contextWindow.maxTokens > 0
++                              ? contextWindow.maxTokens
++                              : null;
++                          const usedPercent =
++                            maxTokens !== null && contextWindow?.usedPercentage != null
++                              ? Math.round(Math.max(0, Math.min(100, contextWindow.usedPercentage)))
++                              : null;
++                          const usedTokensLabel =
++                            contextWindow && contextWindow.usedTokens > 0
++                              ? formatContextWindowTokens(
++                                  contextWindow.usedTokens,
++                                  formattingLocale,
++                                )
++                              : null;
++                          const maxTokensLabel =
++                            maxTokens !== null
++                              ? formatContextWindowTokens(maxTokens, formattingLocale)
++                              : null;
++                          const inputTokensLabel =
++                            contextWindow?.inputTokens != null && contextWindow.inputTokens > 0
++                              ? formatContextWindowTokens(
++                                  contextWindow.inputTokens,
++                                  formattingLocale,
++                                )
++                              : null;
++                          const cachedTokensLabel =
++                            contextWindow?.cachedInputTokens != null &&
++                            contextWindow.cachedInputTokens > 0
++                              ? formatContextWindowTokens(
++                                  contextWindow.cachedInputTokens,
++                                  formattingLocale,
++                                )
++                              : null;
++                          const outputTokensLabel =
++                            contextWindow?.outputTokens != null && contextWindow.outputTokens > 0
++                              ? formatContextWindowTokens(
++                                  contextWindow.outputTokens,
++                                  formattingLocale,
++                                )
++                              : null;
++                          return (
++                            <SharedTooltipTrigger
++                              side="top"
++                              label={
++                                <div className="flex flex-col gap-0.5 text-left tabular-nums">
++                                  <div className="font-medium">
++                                    {usedPercent !== null
++                                      ? gt`Context window: ${{ percent: usedPercent }}%`
++                                      : gt`Compact context`}
++                                  </div>
++                                  {usedTokensLabel && maxTokensLabel ? (
++                                    <div className="text-muted-foreground">
++                                      {gt`${{ used: usedTokensLabel }} / ${{ max: maxTokensLabel }} tokens`}
++                                    </div>
++                                  ) : usedTokensLabel ? (
++                                    <div className="text-muted-foreground">
++                                      {gt`${{ used: usedTokensLabel }} tokens`}
++                                    </div>
++                                  ) : null}
++                                  {inputTokensLabel ? (
++                                    <div className="text-muted-foreground">
++                                      {cachedTokensLabel
++                                        ? gt`Input: ${{ input: inputTokensLabel }} (${{ cached: cachedTokensLabel }} cached)`
++                                        : gt`Input: ${{ input: inputTokensLabel }}`}
++                                      {outputTokensLabel
++                                        ? gt` · Output: ${{ output: outputTokensLabel }}`
++                                        : null}
++                                    </div>
++                                  ) : null}
++                                  <div className="text-muted-foreground">
++                                    {gt`Click to run /compact`}
++                                  </div>
++                                </div>
++                              }
++                              render={
++                                <Button
++                                  type="button"
++                                  size="xs"
++                                  variant={
++                                    usedPercent !== null && usedPercent >= 85
++                                      ? "ghost-destructive"
++                                      : usedPercent !== null && usedPercent >= 70
++                                        ? "ghost-warning"
++                                        : "ghost-muted"
++                                  }
++                                  disabled={compactDisabled || isSendBusy}
++                                  onPointerDown={(event) => event.preventDefault()}
++                                  onClick={compactThreadContextStable}
++                                  aria-label={gt`Compact context (/compact)`}
++                                />
++                              }
++                            >
++                              <ChevronsDownUpIcon className="size-3.5 shrink-0" />
++                              {usedPercent !== null ? (
++                                <span className="tabular-nums">{gt`${{ percent: usedPercent }}%`}</span>
++                              ) : null}
++                            </SharedTooltipTrigger>
++                          );
++                        })()
++                      : null}
++                    {!isComposerCollapsedMobile ? (
++                      <ComposerFooterModeControls
++                        runtimeMode={compatibleRuntimeMode}
++                        runtimeModeOptions={compatibleRuntimeModeOptions}
++                        size="xs"
++                        hidden={false}
++                        accessDisplay="label"
++                        emphasized={compatibleRuntimeMode !== props.defaultRuntimeMode}
++                        onRuntimeModeChange={handleRuntimeModeChange}
++                      />
++                    ) : null}
++                  </div>
+                   <div
+-                    ref={attachExpandedComposerControls}
+-                    data-chat-composer-controls="footer"
+-                    data-chat-composer-footer-controls="true"
+-                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
++                    data-chat-composer-actions="right"
++                    data-chat-composer-transition-actions="true"
++                    data-chat-composer-primary-actions-compact={
++                      isComposerPrimaryActionsCompact ? "true" : "false"
++                    }
++                    className="relative flex shrink-0 flex-nowrap items-center justify-end gap-2"
+                   >
+-                    {composerControls}
++                    <ComposerFooterPrimaryActions
++                      // Stop state belongs to one thread; the composer stays mounted across threads.
++                      key={`${environmentId}:${activeThreadId ?? "new"}`}
++                      compact={isComposerPrimaryActionsCompact}
++                      canOperateThread={canOperateThread}
++                      pendingAction={pendingPrimaryAction}
++                      isRunning={
++                        (phase === "running" || phase === "connecting") && !draftRunsLocally
++                      }
++                      canInterrupt={canInterrupt}
++                      runId={activeThread?.runtime?.activeRunId ?? null}
++                      followUpBehavior={followUpBehavior}
++                      canSteer={canSteer}
++                      alternateShortcutLabel={alternateSendShortcutLabel}
++                      stopShortcutLabel={stopShortcutLabel}
++                      voiceInputActive={voiceInputActive}
++                      isSendBusy={isSendBusy}
++                      isSendHeld={composerSendHeld}
++                      sendDisabledReason={primaryActionSendDisabledReason}
++                      isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
++                      isPreparingWorktree={isPreparingWorktree}
++                      hasSendableContent={hasMessageToSend || voiceInputActive}
++                      canResume={showResumeAction}
++                      preserveComposerFocusOnPointerDown={isMobileViewport}
++                      isEditingQueuedMessage={isEditingQueuedMessage}
++                      onSubmitMessage={handleSubmitMessageStable}
++                      onResume={onResume}
++                      onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
++                      onInterrupt={handleInterruptPrimaryActionStable}
++                      compactBeforeSendTokens={props.resumeCompactionTokens}
++                      hideCompactToggle={false}
++                      keepFullHistory={props.keepFullHistory}
++                      onToggleKeepFullHistory={props.onToggleKeepFullHistory}
++                    >
++                      {speechInput.state.phase !== "idle" ? speechControls : null}
++                      <VoiceInputSetup
++                        environmentId={speechInput.transcriptionEnvironmentId}
++                        open={speechInput.setup.open}
++                        step={speechInput.setup.step}
++                        status={speechInput.status}
++                        model={speechInput.setup.model}
++                        language={speechInput.setup.language}
++                        downloading={speechInput.setup.downloading}
++                        error={speechInput.setup.error}
++                        onOpenChange={speechInput.setup.setOpen}
++                        onRetryCatalog={speechInput.setup.retryCatalog}
++                        onDownload={() => void speechInput.setup.download()}
++                        onCancelDownload={() => void speechInput.setup.cancelDownload()}
++                        onStartRecording={() => void speechInput.setup.startRecording()}
++                      />
++                    </ComposerFooterPrimaryActions>
+                   </div>
+-                  <ComposerFooterPrimaryActions
+-                    // Stop state belongs to one thread; the composer stays mounted across threads.
+-                    key={`${environmentId}:${activeThreadId ?? "new"}`}
+-                    compact={isComposerPrimaryActionsCompact}
+-                    canOperateThread={canOperateThread}
+-                    pendingAction={pendingPrimaryAction}
+-                    isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
+-                    canInterrupt={canInterrupt}
+-                    runId={activeThread?.runtime?.activeRunId ?? null}
+-                    followUpBehavior={followUpBehavior}
+-                    canSteer={canSteer}
+-                    alternateShortcutLabel={alternateSendShortcutLabel}
+-                    stopShortcutLabel={stopShortcutLabel}
+-                    voiceInputActive={voiceInputActive}
+-                    isSendBusy={isSendBusy}
+-                    isSendHeld={composerSendHeld}
+-                    sendDisabledReason={primaryActionSendDisabledReason}
+-                    isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
+-                    isPreparingWorktree={isPreparingWorktree}
+-                    hasSendableContent={hasMessageToSend || voiceInputActive}
+-                    canResume={showResumeAction}
+-                    preserveComposerFocusOnPointerDown={isMobileViewport}
+-                    isEditingQueuedMessage={isEditingQueuedMessage}
+-                    onSubmitMessage={handleSubmitMessageStable}
+-                    onResume={onResume}
+-                    onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
+-                    onInterrupt={handleInterruptPrimaryActionStable}
+-                    compactBeforeSendTokens={props.resumeCompactionTokens}
+-                    hideCompactToggle={false}
+-                    keepFullHistory={props.keepFullHistory}
+-                    onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+-                  >
+-                    {speechControls}
+-                    <VoiceInputSetup
+-                      environmentId={speechInput.transcriptionEnvironmentId}
+-                      open={speechInput.setup.open}
+-                      step={speechInput.setup.step}
+-                      status={speechInput.status}
+-                      model={speechInput.setup.model}
+-                      language={speechInput.setup.language}
+-                      downloading={speechInput.setup.downloading}
+-                      error={speechInput.setup.error}
+-                      onOpenChange={speechInput.setup.setOpen}
+-                      onRetryCatalog={speechInput.setup.retryCatalog}
+-                      onDownload={() => void speechInput.setup.download()}
+-                      onCancelDownload={() => void speechInput.setup.cancelDownload()}
+-                      onStartRecording={() => void speechInput.setup.startRecording()}
+-                    />
+-                  </ComposerFooterPrimaryActions>
+                 </div>
++                {!isComposerCollapsedMobile ? (
++                  <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/40 px-2 py-1.5">
++                    <QuickModelDock
++                      routeThreadRef={routeThreadRef}
++                      draftId={
++                        typeof composerDraftTarget === "string" ? composerDraftTarget : draftId
++                      }
++                      selectedProvider={selectedProvider}
++                      selectedInstanceId={selectedInstanceId}
++                      selectedModel={selectedModel}
++                      selectedProviderModels={selectedProviderModels}
++                      selectedModelSelection={selectedModelSelection}
++                      reportedModelSelection={reportedModelSelection}
++                      promptUltrathink={promptUltrathink}
++                      onPromptEdit={editPromptFromTraitsStable}
++                      providerInstanceEntries={providerInstanceEntries}
++                      modelOptionsByInstance={modelOptionsByInstance}
++                      onProviderModelSelect={onProviderModelSelect}
++                      getModelDisabledReason={getModelDisabledReason}
++                      disabled={providerCatalogPending || isSendBusy}
++                    />
++                    <div
++                      ref={attachExpandedComposerControls}
++                      data-chat-composer-controls="footer"
++                      data-chat-composer-footer-controls="true"
++                      className="relative flex shrink-0 items-center"
++                    >
++                      {composerControls}
++                    </div>
++                  </div>
++                ) : null}
+               </div>
+             )}
+             {showInlineRestingControls ? (
+diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
+index a155da88..861aed8f 100644
+--- a/apps/web/src/components/chat/ComposerControlsBar.tsx
++++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
+@@ -88,6 +88,7 @@ export function ComposerControlsBar(props: {
+   onModelPickerOpenChange: (open: boolean) => void;
+   modelPickerIconClassName: string | undefined;
+   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
++  ellipsisTrigger?: boolean;
+ }) {
+   const {
+     environmentId,
+@@ -133,6 +134,7 @@ export function ComposerControlsBar(props: {
+     onModelPickerOpenChange,
+     modelPickerIconClassName,
+     getModelDisabledReason,
++    ellipsisTrigger,
+   } = props;
+   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
+   const {
+@@ -167,24 +169,25 @@ export function ComposerControlsBar(props: {
+     onPromptEdit,
+   });
+   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+-  const restingBlockDefs = showModeBlock
+-    ? [
+-        {
+-          id: "mode",
+-          content: (
+-            <ComposerFooterModeControls
+-              runtimeMode={compatibleRuntimeMode}
+-              runtimeModeOptions={compatibleRuntimeModeOptions}
+-              size={controlSize}
+-              hidden={composerControlsHidden || restingHiddenBlockCount > 0}
+-              accessDisplay={accessDisplay}
+-              emphasized={!accessMatchesDefault}
+-              onRuntimeModeChange={handleRuntimeModeChange}
+-            />
+-          ),
+-        },
+-      ]
+-    : [];
++  const restingBlockDefs =
++    showModeBlock && !ellipsisTrigger
++      ? [
++          {
++            id: "mode",
++            content: (
++              <ComposerFooterModeControls
++                runtimeMode={compatibleRuntimeMode}
++                runtimeModeOptions={compatibleRuntimeModeOptions}
++                size={controlSize}
++                hidden={composerControlsHidden || restingHiddenBlockCount > 0}
++                accessDisplay={accessDisplay}
++                emphasized={!accessMatchesDefault}
++                onRuntimeModeChange={handleRuntimeModeChange}
++              />
++            ),
++          },
++        ]
++      : [];
+   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
+   const composerModelPicker = (
+     <ComposerModelPicker
+@@ -216,10 +219,15 @@ export function ComposerControlsBar(props: {
+       keybindings={keybindings}
+       modelOptionsByInstance={modelOptionsByInstance}
+       size={controlSize}
++      ellipsisTrigger={ellipsisTrigger}
+       triggerClassName={cn(
+         "group/model-trigger",
+         MODEL_TRIGGER_STATES,
+-        composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
++        ellipsisTrigger
++          ? "w-8 justify-center px-0"
++          : composerControlsCollapsed
++            ? "min-w-13 shrink text-xs!"
++            : "min-w-13",
+       )}
+       triggerSuffix={effort.suffix}
+       triggerDetail={effort.detail}
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
+index e2019911..b6ed3534 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
+@@ -18,6 +18,7 @@ import {
+   useState,
+ } from "react";
+ import { Badge } from "../ui/badge";
++import { EllipsisIcon } from "lucide-react";
+ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import { cn } from "~/lib/utils";
+ import { useMediaQuery } from "../../hooks/useMediaQuery";
+@@ -130,6 +131,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+    */
+   effortColumn?: ReactNode;
+   footer?: ReactNode;
++  ellipsisTrigger?: boolean | undefined;
+ }) {
+   const composerFloatingLayerProps = useComposerMenuProps();
+   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
+@@ -401,74 +403,80 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+           />
+         }
+       >
+-        <span
+-          className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
+-        >
+-          {selectedEntries && props.triggerLabel === undefined ? (
+-            <span
+-              data-chat-provider-model-picker-icon
+-              className="flex shrink-0 items-center -space-x-1"
+-              aria-hidden="true"
+-            >
+-              {selectedEntries
+-                .slice(0, 3)
+-                .map((selection) =>
+-                  selection.entry ? (
+-                    <ProviderInstanceIcon
+-                      key={`${selection.instanceId}:${selection.model}`}
+-                      driverKind={selection.entry.driverKind}
+-                      displayName={selection.entry.displayName}
+-                      accentColor={selection.entry.accentColor}
+-                      acpRegistryAgentId={selection.entry.acpRegistryAgentId}
+-                      acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
+-                      className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
+-                      iconClassName="size-4"
+-                    />
+-                  ) : null,
+-                )}
+-              {selectedEntries.length > 3 ? (
+-                <span className="relative z-30 flex size-4 items-center justify-center rounded-full bg-(--chat-composer-glass-surface,var(--background)) text-3xs ring-2 ring-(--chat-composer-glass-surface,var(--background))">
+-                  +{selectedEntries.length - 3}
+-                </span>
+-              ) : null}
+-            </span>
+-          ) : activeEntry && props.triggerLabel === undefined ? (
+-            // Narrow compacted composers hide the provider icon before truncating the name.
+-            <span data-chat-provider-model-picker-icon className="contents">
+-              <ProviderInstanceIcon
+-                driverKind={activeEntry.driverKind}
+-                displayName={activeEntry.displayName}
+-                accentColor={activeEntry.accentColor}
+-                acpRegistryAgentId={activeEntry.acpRegistryAgentId}
+-                acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
+-                showBadge={showInstanceBadge}
+-                className="size-4"
+-                iconClassName={cn("size-4", props.activeProviderIconClassName)}
+-                indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
+-                badgeClassName={cn(
+-                  "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
+-                  size === "xs" && "shadow-none",
+-                )}
+-              />
+-            </span>
+-          ) : null}
+-          {props.isComposerOwned ? (
+-            <span {...triggerTextProps}>{triggerText}</span>
+-          ) : (
+-            <SharedTooltipTrigger
+-              render={<span {...triggerTextProps} />}
+-              label={triggerTooltipContent}
+-            >
+-              {triggerText}
+-            </SharedTooltipTrigger>
+-          )}
+-          {props.triggerSuffix}
+-          {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
+-            <Badge variant="outline" size="sm">
+-              <T context="badge on a model that cannot be selected">Unavailable</T>
+-            </Badge>
+-          ) : null}
+-        </span>
++        {props.ellipsisTrigger ? (
++          <EllipsisIcon aria-hidden className="size-3.5 shrink-0" />
++        ) : (
++          <span
++            className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
++          >
++            {selectedEntries && props.triggerLabel === undefined ? (
++              <span
++                data-chat-provider-model-picker-icon
++                className="flex shrink-0 items-center -space-x-1"
++                aria-hidden="true"
++              >
++                {selectedEntries
++                  .slice(0, 3)
++                  .map((selection) =>
++                    selection.entry ? (
++                      <ProviderInstanceIcon
++                        key={`${selection.instanceId}:${selection.model}`}
++                        driverKind={selection.entry.driverKind}
++                        displayName={selection.entry.displayName}
++                        accentColor={selection.entry.accentColor}
++                        acpRegistryAgentId={selection.entry.acpRegistryAgentId}
++                        acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
++                        className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
++                        iconClassName="size-4"
++                      />
++                    ) : null,
++                  )}
++                {selectedEntries.length > 3 ? (
++                  <span className="relative z-30 flex size-4 items-center justify-center rounded-full bg-(--chat-composer-glass-surface,var(--background)) text-3xs ring-2 ring-(--chat-composer-glass-surface,var(--background))">
++                    +{selectedEntries.length - 3}
++                  </span>
++                ) : null}
++              </span>
++            ) : activeEntry && props.triggerLabel === undefined ? (
++              // Narrow compacted composers hide the provider icon before truncating the name.
++              <span data-chat-provider-model-picker-icon className="contents">
++                <ProviderInstanceIcon
++                  driverKind={activeEntry.driverKind}
++                  displayName={activeEntry.displayName}
++                  accentColor={activeEntry.accentColor}
++                  acpRegistryAgentId={activeEntry.acpRegistryAgentId}
++                  acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
++                  showBadge={showInstanceBadge}
++                  className="size-4"
++                  iconClassName={cn("size-4", props.activeProviderIconClassName)}
++                  indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
++                  badgeClassName={cn(
++                    "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
++                    size === "xs" && "shadow-none",
++                  )}
++                />
++              </span>
++            ) : null}
++            {props.isComposerOwned ? (
++              <span {...triggerTextProps}>{triggerText}</span>
++            ) : (
++              <SharedTooltipTrigger
++                render={<span {...triggerTextProps} />}
++                label={triggerTooltipContent}
++              >
++                {triggerText}
++              </SharedTooltipTrigger>
++            )}
++            {props.triggerSuffix}
++            {selectedModel?.isUnavailable &&
++            !selectedEntries &&
++            props.triggerLabel === undefined ? (
++              <Badge variant="outline" size="sm">
++                <T context="badge on a model that cannot be selected">Unavailable</T>
++              </Badge>
++            ) : null}
++          </span>
++        )}
+       </PopoverTrigger>
+       <PopoverPopup
+         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
+diff --git a/apps/web/src/components/chat/QuickModelDock.tsx b/apps/web/src/components/chat/QuickModelDock.tsx
+new file mode 100644
+index 00000000..16e3824c
+--- /dev/null
++++ b/apps/web/src/components/chat/QuickModelDock.tsx
+@@ -0,0 +1,412 @@
++import type {
++  ModelSelection,
++  ProviderDriverKind,
++  ProviderInstanceId,
++  ScopedThreadRef,
++  ServerProviderModel,
++} from "@t3tools/contracts";
++import { msg, useGT, useMessages } from "gt-react";
++import { ChevronDownIcon } from "lucide-react";
++import { memo, useEffect, useRef } from "react";
++
++import type { DraftId } from "../../composerDraftStore";
++import type { AppModelOption } from "../../modelSelection";
++import type { ProviderInstanceEntry } from "../../providerInstances";
++import { cn } from "../../lib/utils";
++import { ClaudeAI, OpenAI } from "../Icons";
++import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { useComposerMenuProps } from "./composerEventScope";
++import { useTraitsSelection, type PromptUltrathink } from "./TraitsPicker";
++
++const BRAND_COLORS: Readonly<Record<string, string>> = {
++  codex: "#10a37f",
++  antigravity: "#4285f4",
++  claudeAgent: "#d97757",
++};
++
++interface QuickModelSlot {
++  readonly id: string;
++  readonly matchers: ReadonlyArray<(option: AppModelOption) => boolean>;
++}
++
++interface QuickProviderGroup {
++  readonly driver: "codex" | "antigravity" | "claudeAgent";
++  readonly slots: readonly QuickModelSlot[];
++}
++
++/**
++ * Matches the newest available model in each family (T3 Code orders current models newest-first),
++ * so new releases (e.g. GPT-6.4 Astra, Claude Sonnet 6, Gemini 4.5) appear automatically.
++ */
++const PROVIDER_GROUPS: readonly QuickProviderGroup[] = [
++  {
++    driver: "codex",
++    slots: [
++      {
++        id: "codex-mid",
++        matchers: [(o) => o.slug.includes("sol"), (o) => o.slug.includes("terra")],
++      },
++      {
++        id: "codex-top",
++        matchers: [(o) => o.slug.includes("astra"), (o) => o.slug.startsWith("gpt-")],
++      },
++    ],
++  },
++  {
++    driver: "antigravity",
++    slots: [
++      {
++        id: "gemini-mid",
++        matchers: [(o) => o.slug.includes("argon"), (o) => o.slug.includes("flash")],
++      },
++      {
++        id: "gemini-top",
++        matchers: [
++          (o) => o.slug.includes("neon"),
++          (o) => o.slug.includes("carbon"),
++          (o) => o.slug.startsWith("gemini-"),
++        ],
++      },
++    ],
++  },
++  {
++    driver: "claudeAgent",
++    slots: [
++      {
++        id: "claude-mid",
++        matchers: [(o) => o.slug.includes("sonnet")],
++      },
++      {
++        id: "claude-top",
++        matchers: [(o) => o.slug.includes("opus")],
++      },
++    ],
++  },
++];
++
++function shortModelLabel(option: AppModelOption): string {
++  return option.name
++    .replace(/^(?:GPT-|Claude\s+|Gemini\s+)/i, "")
++    .replace(/\s*\([^)]*\)\s*$/, "")
++    .trim();
++}
++
++const EFFORT_SHORT_LABELS: Readonly<Record<string, string>> = {
++  medium: msg("Med"),
++  med: msg("Med"),
++  minimal: msg("Min"),
++  min: msg("Min"),
++  xhigh: msg("XHigh"),
++  extra_high: msg("XHigh"),
++  "extra-high": msg("XHigh"),
++  low: msg("Low"),
++  high: msg("High"),
++  max: msg("Max"),
++  ultra: msg("Ultra"),
++  persistent: msg("Persist"),
++  off: msg("Off"),
++  none: msg("Off"),
++};
++
++const PRIMARY_EFFORT_ORDER = ["low", "medium", "med", "high"] as const;
++
++function pickInlineEffortOptions<T extends { readonly id: string }>(
++  options: ReadonlyArray<T>,
++  activeId: string,
++): readonly T[] {
++  if (options.length <= 3) return options;
++  const preferred: T[] = [];
++  for (const key of PRIMARY_EFFORT_ORDER) {
++    if (preferred.length >= 3) break;
++    const match = options.find(
++      (opt) => opt.id.toLowerCase() === key && !preferred.some((p) => p.id === opt.id),
++    );
++    if (match) preferred.push(match);
++  }
++  for (const opt of options) {
++    if (preferred.length >= 3) break;
++    if (!preferred.some((p) => p.id === opt.id)) preferred.push(opt);
++  }
++  if (activeId && !preferred.some((p) => p.id === activeId)) {
++    const activeOpt = options.find((opt) => opt.id === activeId);
++    if (activeOpt) {
++      preferred[preferred.length - 1] = activeOpt;
++    }
++  }
++  return preferred;
++}
++
++function resolveSlotOption(
++  options: ReadonlyArray<AppModelOption>,
++  slot: QuickModelSlot,
++  usedSlugs: ReadonlySet<string>,
++): AppModelOption | null {
++  for (const matcher of slot.matchers) {
++    const found = options.find((opt) => !usedSlugs.has(opt.slug) && matcher(opt));
++    if (found) return found;
++  }
++  return null;
++}
++
++function DockProviderIcon({
++  driver,
++}: {
++  readonly driver: "codex" | "antigravity" | "claudeAgent";
++}) {
++  switch (driver) {
++    case "claudeAgent":
++      return <ClaudeAI aria-hidden className="size-3 shrink-0" />;
++    case "codex":
++      return (
++        <OpenAI
++          aria-hidden
++          className="size-3 shrink-0 fill-current"
++          style={{ color: BRAND_COLORS.codex }}
++        />
++      );
++    case "antigravity":
++      return (
++        <svg
++          aria-hidden
++          viewBox="0 0 24 24"
++          className="size-3 shrink-0 fill-current"
++          style={{ color: BRAND_COLORS.antigravity }}
++        >
++          <path d="M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z" />
++        </svg>
++      );
++  }
++}
++
++export interface QuickModelDockProps {
++  readonly routeThreadRef: ScopedThreadRef | null;
++  readonly draftId: DraftId | null | undefined;
++  readonly selectedProvider: ProviderDriverKind;
++  readonly selectedInstanceId: ProviderInstanceId;
++  readonly selectedModel: string;
++  readonly selectedProviderModels: ReadonlyArray<ServerProviderModel>;
++  readonly selectedModelSelection: ModelSelection;
++  readonly reportedModelSelection: ModelSelection | null | undefined;
++  readonly promptUltrathink: PromptUltrathink;
++  readonly onPromptEdit: (edit: (prompt: string) => string) => void;
++  readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
++  readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
++  readonly onProviderModelSelect: (instanceId: ProviderInstanceId, model: string) => void;
++  readonly getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
++  readonly disabled: boolean;
++}
++
++export const QuickModelDock = memo(function QuickModelDock(props: QuickModelDockProps) {
++  const gt = useGT();
++  const m = useMessages();
++  const composerMenuProps = useComposerMenuProps();
++  const {
++    routeThreadRef,
++    draftId,
++    selectedProvider,
++    selectedInstanceId,
++    selectedModel,
++    selectedProviderModels,
++    selectedModelSelection,
++    reportedModelSelection,
++    promptUltrathink,
++    onPromptEdit,
++    providerInstanceEntries,
++    modelOptionsByInstance,
++    onProviderModelSelect,
++    getModelDisabledReason,
++    disabled,
++  } = props;
++
++  const traits = useTraitsSelection({
++    provider: selectedProvider,
++    instanceId: selectedInstanceId,
++    models: selectedProviderModels,
++    model: selectedModel,
++    promptUltrathink,
++    onPromptEdit,
++    modelOptions: selectedModelSelection.options,
++    reportedModelSelection,
++    ...(routeThreadRef ? { threadRef: routeThreadRef } : draftId ? { draftId } : {}),
++  });
++
++  const primaryEffort = traits.primarySelectDescriptor;
++  const activeEffortValue = primaryEffort ? traits.selectValue(primaryEffort) : "";
++  const seededDraftModelsRef = useRef<Set<string>>(new Set());
++
++  // Default every new draft thread (and any model switched on it) to Medium thinking once.
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- enforces user's Medium thinking default on newly opened draft threads across all providers
++  useEffect(() => {
++    if (routeThreadRef !== null || !draftId || !primaryEffort) return;
++    const key = `${draftId}:${selectedInstanceId}:${selectedModel}`;
++    if (seededDraftModelsRef.current.has(key)) return;
++    seededDraftModelsRef.current.add(key);
++    const mediumOption = primaryEffort.options.find((opt) => {
++      const id = opt.id.toLowerCase();
++      return id === "medium" || id === "med";
++    });
++    if (!mediumOption || activeEffortValue === mediumOption.id) return;
++    traits.changeSelect(primaryEffort, mediumOption.id);
++  }, [
++    routeThreadRef,
++    draftId,
++    selectedInstanceId,
++    selectedModel,
++    primaryEffort,
++    activeEffortValue,
++    traits,
++  ]);
++
++  const resolvedGroups = PROVIDER_GROUPS.flatMap((group) => {
++    const entry = providerInstanceEntries.find(
++      (candidate) => candidate.driverKind === group.driver && candidate.enabled,
++    );
++    if (!entry) return [];
++    const options = modelOptionsByInstance.get(entry.instanceId) ?? [];
++    const usedSlugs = new Set<string>();
++    const items = group.slots.flatMap((slot) => {
++      const option = resolveSlotOption(options, slot, usedSlugs);
++      if (!option) return [];
++      usedSlugs.add(option.slug);
++      return [{ slot, option, displayLabel: shortModelLabel(option) }];
++    });
++    if (items.length === 0) return [];
++    return [{ group, entry, items }];
++  });
++
++  if (resolvedGroups.length === 0) return null;
++
++  return (
++    <div
++      data-quick-model-dock="true"
++      className="flex min-w-0 flex-1 flex-nowrap items-center justify-between gap-2 text-xs"
++    >
++      <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none]">
++        {resolvedGroups.map(({ group, entry, items }, groupIndex) => {
++          const groupActive = selectedInstanceId === entry.instanceId;
++          return (
++            <div key={group.driver} className="flex items-center gap-1">
++              {groupIndex > 0 ? (
++                <span aria-hidden className="mx-0.5 h-3.5 w-px bg-border/60" />
++              ) : null}
++              <div className="flex items-center gap-0.5">
++                {items.map(({ slot, option, displayLabel }) => {
++                  const isActive = groupActive && selectedModel === option.slug;
++                  const disabledReason = getModelDisabledReason(entry.instanceId, option.slug);
++                  const isDisabled = disabled || !entry.isAvailable || disabledReason !== null;
++                  return (
++                    <SharedTooltipTrigger
++                      key={slot.id}
++                      side="top"
++                      label={disabledReason ?? option.name}
++                      render={
++                        <button
++                          type="button"
++                          aria-pressed={isActive}
++                          disabled={isDisabled}
++                          onPointerDown={(event) => event.preventDefault()}
++                          onClick={() => {
++                            if (isDisabled || isActive) return;
++                            onProviderModelSelect(entry.instanceId, option.slug);
++                          }}
++                          className={cn(
++                            "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs leading-tight whitespace-nowrap transition-opacity outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
++                            isActive
++                              ? "font-medium text-foreground opacity-100"
++                              : "text-muted-foreground opacity-30 hover:text-foreground hover:opacity-75",
++                            isDisabled && "cursor-not-allowed opacity-15",
++                          )}
++                        />
++                      }
++                    >
++                      <DockProviderIcon driver={group.driver} />
++                      <span>{displayLabel}</span>
++                    </SharedTooltipTrigger>
++                  );
++                })}
++              </div>
++            </div>
++          );
++        })}
++      </div>
++
++      {primaryEffort && primaryEffort.options.length > 0
++        ? (() => {
++            const inlineOptions = pickInlineEffortOptions(primaryEffort.options, activeEffortValue);
++            const hasMoreOptions = primaryEffort.options.length > inlineOptions.length;
++            return (
++              <div
++                role="group"
++                aria-label={primaryEffort.label}
++                className="ml-auto flex shrink-0 items-center gap-0.5"
++              >
++                {inlineOptions.map((opt) => {
++                  const isSelected = activeEffortValue === opt.id;
++                  const shortMsg = EFFORT_SHORT_LABELS[opt.id.toLowerCase()];
++                  const effortLabel = shortMsg
++                    ? m(shortMsg)
++                    : opt.label.length <= 7
++                      ? opt.label
++                      : opt.label.slice(0, 6);
++                  return (
++                    <button
++                      key={opt.id}
++                      type="button"
++                      aria-pressed={isSelected}
++                      disabled={disabled}
++                      onPointerDown={(event) => event.preventDefault()}
++                      onClick={() => {
++                        if (disabled || isSelected) return;
++                        traits.changeSelect(primaryEffort, opt.id);
++                      }}
++                      className={cn(
++                        "rounded-md px-1.5 py-0.5 text-xs leading-tight whitespace-nowrap transition-opacity outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
++                        isSelected
++                          ? "font-medium text-foreground opacity-100"
++                          : "text-muted-foreground opacity-30 hover:text-foreground hover:opacity-75",
++                        disabled && "cursor-not-allowed opacity-15",
++                      )}
++                    >
++                      {effortLabel}
++                    </button>
++                  );
++                })}
++                {hasMoreOptions ? (
++                  <Menu>
++                    <MenuTrigger
++                      render={
++                        <button
++                          type="button"
++                          disabled={disabled}
++                          aria-label={gt`All thinking levels`}
++                          className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground opacity-45 transition-opacity outline-none hover:text-foreground hover:opacity-90 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
++                        />
++                      }
++                    >
++                      <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
++                    </MenuTrigger>
++                    <MenuPopup {...composerMenuProps} side="top" align="end">
++                      <MenuRadioGroup
++                        value={activeEffortValue}
++                        onValueChange={(value) => {
++                          if (disabled || !value || value === activeEffortValue) return;
++                          traits.changeSelect(primaryEffort, value);
++                        }}
++                      >
++                        {primaryEffort.options.map((opt) => (
++                          <MenuRadioItem key={opt.id} value={opt.id}>
++                            {opt.label}
++                          </MenuRadioItem>
++                        ))}
++                      </MenuRadioGroup>
++                    </MenuPopup>
++                  </Menu>
++                ) : null}
++              </div>
++            );
++          })()
++        : null}
++    </div>
++  );
++});
+diff --git a/apps/web/src/components/chat/ThemeUpdateBadge.tsx b/apps/web/src/components/chat/ThemeUpdateBadge.tsx
+new file mode 100644
+index 00000000..009e7887
+--- /dev/null
++++ b/apps/web/src/components/chat/ThemeUpdateBadge.tsx
+@@ -0,0 +1,80 @@
++import { useGT } from "gt-react";
++import { ArrowDownCircleIcon, XIcon } from "lucide-react";
++import { memo, useEffect, useState } from "react";
++
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++
++interface ThemeMeta {
++  readonly localCommit?: string;
++  readonly remoteCommit?: string;
++  readonly hasRemoteUpdate?: boolean;
++}
++
++const POLL_INTERVAL_MS = 5 * 60_000;
++
++/** Top-right window badge shown when a newer Alex Theme commit is available on Git. */
++export const ThemeUpdateBadge = memo(function ThemeUpdateBadge() {
++  const gt = useGT();
++  const [meta, setMeta] = useState<ThemeMeta | null>(null);
++  const [dismissedCommit, setDismissedCommit] = useState<string | null>(null);
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls local alex-theme-meta.json written by the background Git checker
++  useEffect(() => {
++    let active = true;
++    const check = () => {
++      if (document.visibilityState !== "visible") return;
++      void fetch("./alex-theme-meta.json", { cache: "no-store" })
++        .then((res) => (res.ok ? (res.json() as Promise<ThemeMeta>) : null))
++        .then((data) => {
++          if (active && data) setMeta(data);
++        })
++        .catch(() => {
++          // Ignore when meta file is not present yet.
++        });
++    };
++    check();
++    const id = globalThis.setInterval(check, POLL_INTERVAL_MS);
++    document.addEventListener("visibilitychange", check);
++    return () => {
++      active = false;
++      globalThis.clearInterval(id);
++      document.removeEventListener("visibilitychange", check);
++    };
++  }, []);
++
++  if (!meta?.hasRemoteUpdate) return null;
++  const remoteCommit = meta.remoteCommit || "latest";
++  if (dismissedCommit === remoteCommit) return null;
++
++  return (
++    <div className="inline-flex items-center gap-1 rounded-lg bg-muted/85 px-2 py-0.5 text-xs text-foreground ring-1 ring-border/70">
++      <SharedTooltipTrigger
++        side="bottom"
++        label={
++          <div className="flex flex-col gap-0.5 text-left tabular-nums">
++            <div className="font-medium">
++              {meta.localCommit
++                ? gt`Alex Theme update on Git (${{ local: meta.localCommit }} → ${{ remote: remoteCommit }})`
++                : gt`New Alex Theme version available on Git`}
++            </div>
++            <div className="text-muted-foreground">
++              {gt`Run git pull && ./install.sh --force (or install.ps1 -Force on Windows)`}
++            </div>
++          </div>
++        }
++        render={<span className="inline-flex cursor-default items-center gap-1" />}
++      >
++        <ArrowDownCircleIcon aria-hidden className="size-3.5 shrink-0 text-success-foreground" />
++        <span className="whitespace-nowrap">{gt`New version available`}</span>
++      </SharedTooltipTrigger>
++      <button
++        type="button"
++        aria-label={gt`Dismiss update notice`}
++        onClick={() => setDismissedCommit(remoteCommit)}
++        className="inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
++      >
++        <XIcon aria-hidden className="size-3" />
++      </button>
++    </div>
++  );
++});
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 41d7914b..13dabdb3 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -38,6 +38,7 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
+ import { IssueGlyph } from "../issue/issuePresentation";
+ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
++import { SidebarUsageCard } from "./SidebarUsageCard";
+ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+@@ -326,6 +327,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+         <SidebarProviderUpdatePill />
+         <SidebarUpdateArchitectureWarning />
+       </div>
++      <SidebarUsageCard />
+       <SidebarUtilityMenu />
+     </SidebarFooter>
+   );
+diff --git a/apps/web/src/components/sidebar/SidebarUsageCard.tsx b/apps/web/src/components/sidebar/SidebarUsageCard.tsx
+new file mode 100644
+index 00000000..88f8fd27
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarUsageCard.tsx
+@@ -0,0 +1,770 @@
++import { useAtomValue } from "@effect/atom-react";
++import {
++  PROVIDER_DISPLAY_NAMES,
++  type EnvironmentId,
++  type UsageProviderKind,
++  type UsageSummaryInput,
++} from "@t3tools/contracts";
++import { environmentIdsKey, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
++import { useNowMinute } from "../../hooks/useNowMinute";
++import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
++import { formatCount, formatTokens, makeWindow } from "@t3tools/shared/usageFormat";
++import {
++  collectLimitAccounts,
++  collectLimitPools,
++  displayLimitWindows,
++  usageLimitDisplayPercent,
++  type LimitPool,
++  type LimitPoolWindow,
++} from "@t3tools/shared/usageLimits";
++import { useNavigate } from "@tanstack/react-router";
++import { useGT, useLocale, useMessages } from "gt-react";
++import { ChartNoAxesColumnIcon, RotateCcwIcon } from "lucide-react";
++import { memo, useEffect, useState } from "react";
++
++import { appAtomRegistry } from "../../rpc/atomRegistry";
++import { environmentPresentations } from "../../state/presentation";
++import { serverEnvironment } from "../../state/server";
++import { useUsage } from "../../state/usage";
++import { formatUpcomingTimestamp } from "../../timestampFormat";
++import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
++import { ClaudeAI, OpenAI } from "../Icons";
++import { providerClients } from "../settings/providerDriverMeta";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
++import { PROVIDER_PRESENTATION, providersWithUsage } from "../usage/usageProviders";
++
++/** Spend is re-read this often while the sidebar and window are visible. */
++const SPEND_REFRESH_MS = 3 * 60_000;
++
++/** Pace thresholds used to rank best headroom across subscriptions. */
++type PaceTone = "calm" | "fast" | "alert";
++
++const PACE_ALERT_POINTS = 15;
++const USED_ALERT_PERCENT = 90;
++const FALLBACK_HOT_PERCENT = 80;
++const RUN_OUT_MIN_ELAPSED_MS = 24 * 60 * 60_000;
++const RUN_OUT_MIN_USED = 15;
++/** Below this remaining %, the percentage text smoothly blends from brand color toward red. */
++const LOW_QUOTA_BLEND_START_PERCENT = 30;
++
++const TONE_RANK: Readonly<Record<PaceTone, number>> = {
++  calm: 0,
++  fast: 1,
++  alert: 2,
++};
++
++/** Brand colors for Codex (OpenAI green), Claude (Anthropic terracotta), and Gemini (Google blue). */
++const DRIVER_COLORS: Readonly<Record<string, string>> = {
++  codex: "#10a37f",
++  claudeAgent: "#d97757",
++  antigravity: "#4285f4",
++};
++
++function driverColor(driver: string): string {
++  return (
++    DRIVER_COLORS[driver] ??
++    Object.values(PROVIDER_PRESENTATION).find((entry) => entry.driverKind === driver)?.color ??
++    "var(--foreground)"
++  );
++}
++
++/** Smoothly blends brand color toward destructive red as remaining quota drops from 30% to 0%. */
++function quotaPercentColor(brandColor: string, remaining: number): string {
++  if (remaining >= LOW_QUOTA_BLEND_START_PERCENT) return brandColor;
++  const clamped = Math.max(0, Math.min(LOW_QUOTA_BLEND_START_PERCENT, remaining));
++  const redWeight = Math.round(
++    ((LOW_QUOTA_BLEND_START_PERCENT - clamped) / LOW_QUOTA_BLEND_START_PERCENT) * 100,
++  );
++  if (redWeight >= 100) return "var(--destructive)";
++  if (redWeight <= 0) return brandColor;
++  return `color-mix(in oklab, var(--destructive) ${redWeight}%, ${brandColor})`;
++}
++
++function defaultWindowMinutes(kind: LimitPoolWindow["kind"]): number | undefined {
++  switch (kind) {
++    case "session":
++      return 5 * 60;
++    case "weekly":
++      return 7 * 1440;
++    case "monthly":
++      return 30 * 1440;
++    default:
++      return undefined;
++  }
++}
++
++function windowMinutes(window: LimitPoolWindow): number | undefined {
++  return window.members.find((member) => member.window.windowDurationMins !== undefined)?.window
++    .windowDurationMins;
++}
++
++function windowElapsedPercent(window: LimitPoolWindow, now: number): number | null {
++  if (window.paceRemainingPercent !== null) {
++    return Math.max(0, Math.min(100, 100 - window.paceRemainingPercent));
++  }
++  const next = window.resets.find((reset) => reset.at > now);
++  const minutes = windowMinutes(window) ?? defaultWindowMinutes(window.kind);
++  if (next === undefined || minutes === undefined || minutes <= 0) return null;
++  const spanMs = minutes * 60_000;
++  const leftMs = next.at - now;
++  if (leftMs > spanMs) return null;
++  return Math.max(0, Math.min(100, ((spanMs - leftMs) / spanMs) * 100));
++}
++
++function paceToneOf(used: number, elapsed: number | null, kind: LimitPoolWindow["kind"]): PaceTone {
++  if (used <= 0) return "calm";
++  if (elapsed === null) return used >= FALLBACK_HOT_PERCENT ? "alert" : "calm";
++  const gap = used - elapsed;
++  if (used >= USED_ALERT_PERCENT) return "alert";
++  if (gap > PACE_ALERT_POINTS) {
++    if (kind === "weekly" && elapsed < 15 && used < 50) return "fast";
++    return "alert";
++  }
++  if (gap > 0) return "fast";
++  return "calm";
++}
++
++function weeklyRunOutAt(window: LimitPoolWindow, used: number, now: number): number | null {
++  if (window.kind !== "weekly") return null;
++  const next = window.resets.find((reset) => reset.at > now);
++  if (next === undefined) return null;
++  const spanMs = (windowMinutes(window) ?? 7 * 1440) * 60_000;
++  const elapsedMs = spanMs - (next.at - now);
++  if (elapsedMs < RUN_OUT_MIN_ELAPSED_MS || used < RUN_OUT_MIN_USED || used >= 100) return null;
++  const runOutAt = now + ((100 - used) / used) * elapsedMs;
++  return runOutAt < next.at ? runOutAt : null;
++}
++
++function formatRunOutDayPart(
++  at: number,
++  locale: string,
++  gt: ReturnType<typeof useGT>,
++): { readonly short: string; readonly clock: string } {
++  const date = new Date(at);
++  const hour = date.getHours();
++  const part =
++    hour < 6
++      ? gt({ context: "short part of day, 0h to 6h" })`night`
++      : hour < 12
++        ? gt({ context: "short part of day, 6h to 12h" })`am`
++        : hour < 18
++          ? gt({ context: "short part of day, 12h to 18h" })`pm`
++          : gt({ context: "short part of day, 18h to 24h" })`eve`;
++  let weekday: string;
++  let clock: string;
++  try {
++    weekday = new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
++    clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date);
++  } catch {
++    weekday = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(date);
++    clock = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit" }).format(date);
++  }
++  return { short: `${weekday} ${part}`, clock };
++}
++
++const moneyFormatters = new Map<string, Intl.NumberFormat>();
++
++function formatMoney(value: number, locale: string): string {
++  let formatter = moneyFormatters.get(locale);
++  if (formatter === undefined) {
++    try {
++      formatter = new Intl.NumberFormat(locale, {
++        style: "currency",
++        currency: "USD",
++        currencyDisplay: "narrowSymbol",
++        minimumFractionDigits: 2,
++        maximumFractionDigits: 2,
++      });
++    } catch {
++      formatter = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
++    }
++    moneyFormatters.set(locale, formatter);
++  }
++  return formatter.format(value);
++}
++
++interface LimitSummary {
++  readonly driver: LimitPool["driver"];
++  readonly label: string;
++  readonly displayName: string;
++  readonly windows: readonly LimitPoolWindow[];
++  readonly scopedIds: ReadonlySet<string>;
++}
++
++/** Antigravity reports Gemini and third-party pools side by side; only Gemini's is its own. */
++function relevantWindows(pool: LimitPool): readonly LimitPoolWindow[] {
++  const windows = displayLimitWindows(pool);
++  if (pool.driver !== "antigravity") return windows;
++  const gemini = windows.filter(
++    (window) =>
++      window.id.toLowerCase().startsWith("gemini") ||
++      window.label.toLowerCase().startsWith("gemini"),
++  );
++  return gemini.length > 0 ? gemini : windows;
++}
++
++function summarize(pool: LimitPool): LimitSummary | null {
++  const all = relevantWindows(pool);
++  const session = all.find((window) => window.kind === "session");
++  const weekly = all.find((window) => window.kind === "weekly");
++  const monthly = session || weekly ? undefined : all.find((window) => window.kind === "monthly");
++  const scoped =
++    pool.driver === "antigravity"
++      ? []
++      : all.filter(
++          (window) =>
++            window !== session &&
++            window !== weekly &&
++            (window.kind === "session" || window.kind === "weekly") &&
++            window.label.includes(" · "),
++        );
++  const windows = [session, weekly, ...scoped, monthly].filter((window) => window !== undefined);
++  if (windows.length === 0) return null;
++  const label =
++    providerClients.get(pool.driver)?.label ??
++    PROVIDER_DISPLAY_NAMES[pool.driver] ??
++    String(pool.driver);
++  return {
++    driver: pool.driver,
++    label,
++    displayName: pool.accounts[0]?.displayName ?? label,
++    windows,
++    scopedIds: new Set(scoped.map((window) => window.id)),
++  };
++}
++
++function shortWindowLabel(
++  window: LimitPoolWindow,
++  scoped: boolean,
++  gt: ReturnType<typeof useGT>,
++): string {
++  const scope =
++    scoped && window.label.includes(" · ") ? window.label.split(" · ").slice(1).join(" · ") : null;
++  if (scope !== null) return scope;
++  const minutes = windowMinutes(window);
++  if (minutes !== undefined && minutes < 24 * 60) {
++    return gt({
++      context: "usage limit window length, short",
++    })`${{ hours: Math.round(minutes / 60) }}h`;
++  }
++  if (minutes !== undefined) {
++    return gt({
++      context: "usage limit window length, short",
++    })`${{ days: Math.round(minutes / 1440) }}d`;
++  }
++  if (window.kind === "weekly") return gt({ context: "usage limit window length, short" })`7d`;
++  if (window.kind === "monthly") return gt({ context: "usage limit window length, short" })`1mo`;
++  return gt({ context: "usage limit window length, short" })`5h`;
++}
++
++function ProviderMark({
++  driver,
++  displayName,
++}: {
++  readonly driver: string;
++  readonly displayName: string;
++}) {
++  switch (driver) {
++    case "claudeAgent":
++      return <ClaudeAI aria-hidden className="size-3 shrink-0" />;
++    case "codex":
++      return (
++        <OpenAI
++          aria-hidden
++          className="size-3 shrink-0 fill-current"
++          style={{ color: driverColor("codex") }}
++        />
++      );
++    case "antigravity":
++      return (
++        <svg
++          aria-hidden
++          viewBox="0 0 24 24"
++          className="size-3 shrink-0 fill-current"
++          style={{ color: driverColor("antigravity") }}
++        >
++          <path d="M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z" />
++        </svg>
++      );
++    default:
++      return (
++        <ProviderInstanceIcon
++          driverKind={driver as LimitPool["driver"]}
++          displayName={displayName}
++          showBadge={false}
++          className="size-3 shrink-0"
++          iconClassName="size-3"
++        />
++      );
++  }
++}
++
++/** Hybrid countdown for inline rows: exact minutes under 6h, rounded hours under 24h, rounded days above. */
++function formatResetCountdown(
++  resetAt: number,
++  now: number,
++  gt: ReturnType<typeof useGT>,
++): string | null {
++  const diffMs = resetAt - now;
++  if (diffMs <= 0) return null;
++  const totalMinutes = Math.max(1, Math.ceil(diffMs / 60_000));
++  if (totalMinutes < 60) {
++    return gt({ context: "short reset countdown in minutes" })`${{ minutes: totalMinutes }}m`;
++  }
++  const totalHours = Math.floor(totalMinutes / 60);
++  const remMinutes = totalMinutes % 60;
++  if (totalHours < 6) {
++    if (remMinutes === 0) {
++      return gt({ context: "short reset countdown in whole hours" })`${{ hours: totalHours }}h`;
++    }
++    return gt({
++      context: "short reset countdown in hours and minutes",
++    })`${{ hours: totalHours }}h ${{ minutes: remMinutes }}m`;
++  }
++  if (totalHours < 24) {
++    const roundedHours = Math.round(totalMinutes / 60);
++    if (roundedHours >= 24) {
++      return gt({ context: "short reset countdown in whole days" })`${{ days: 1 }}d`;
++    }
++    return gt({ context: "short reset countdown in whole hours" })`${{ hours: roundedHours }}h`;
++  }
++  const roundedDays = Math.max(1, Math.round(totalHours / 24));
++  return gt({ context: "short reset countdown in whole days" })`${{ days: roundedDays }}d`;
++}
++
++/** Always keeps the provider's brand color, with subtle pace hatching. */
++function LimitBar({
++  displayed,
++  used,
++  color,
++  elapsed = null,
++  showUsed = true,
++}: {
++  readonly displayed: number;
++  readonly used: number;
++  readonly color: string;
++  readonly elapsed?: number | null;
++  readonly showUsed?: boolean;
++}) {
++  const bar = showUsed ? used : displayed;
++  const clock = elapsed === null ? null : showUsed ? elapsed : 100 - elapsed;
++
++  let solidEnd = bar;
++  let hatchLeft = 0;
++  let hatchWidth = 0;
++  let hatchBackground: string | null = null;
++
++  if (clock !== null) {
++    if (showUsed) {
++      if (clock > bar + 1) {
++        solidEnd = bar;
++        hatchLeft = bar;
++        hatchWidth = clock - bar;
++        hatchBackground =
++          "repeating-linear-gradient(-45deg, rgba(127,127,127,0.45) 0 2px, rgba(127,127,127,0.12) 2px 5px)";
++      } else if (bar > clock + 1) {
++        solidEnd = clock;
++        hatchLeft = clock;
++        hatchWidth = bar - clock;
++        hatchBackground = `repeating-linear-gradient(-45deg, ${color} 0 2px, color-mix(in srgb, ${color} 28%, transparent) 2px 5px)`;
++      }
++    } else if (bar > clock + 1) {
++      solidEnd = clock;
++      hatchLeft = clock;
++      hatchWidth = bar - clock;
++      hatchBackground = `repeating-linear-gradient(-45deg, ${color} 0 2px, color-mix(in srgb, ${color} 28%, transparent) 2px 5px)`;
++    } else if (clock > bar + 1) {
++      solidEnd = bar;
++      hatchLeft = bar;
++      hatchWidth = clock - bar;
++      hatchBackground =
++        "repeating-linear-gradient(-45deg, rgba(127,127,127,0.45) 0 2px, rgba(127,127,127,0.12) 2px 5px)";
++    }
++  }
++
++  return (
++    <span className="relative block h-[4px] shrink-0 transform-gpu overflow-hidden rounded-full bg-muted">
++      {solidEnd > 0 ? (
++        <span
++          className="absolute inset-y-0 left-0"
++          style={{ width: `${solidEnd}%`, backgroundColor: color }}
++        />
++      ) : null}
++      {hatchWidth > 0 && hatchBackground !== null ? (
++        <span
++          className="absolute inset-y-0"
++          style={{
++            left: `${hatchLeft}%`,
++            width: `${hatchWidth}%`,
++            backgroundImage: hatchBackground,
++          }}
++        />
++      ) : null}
++    </span>
++  );
++}
++
++/** Auto-scaling power-of-10 token milestone (100K, 1M, 10M, …) for providers without rate limits. */
++const MIN_TOKEN_MILESTONE = 100_000;
++const MAX_TOKEN_MILESTONE = 1_000_000_000_000;
++
++function tokenMilestoneScale(tokens: number): number {
++  let scale = MIN_TOKEN_MILESTONE;
++  while (tokens > scale && scale < MAX_TOKEN_MILESTONE) {
++    scale *= 10;
++  }
++  return scale;
++}
++
++/** Compact aligned mini-table per provider: 1 mini-line per window (5h, 7d) with bar, countdown, and % in brand color. */
++function ProviderLimitRows({
++  summary,
++  now,
++  isBest = false,
++}: {
++  readonly summary: LimitSummary;
++  readonly now: number;
++  readonly isBest?: boolean;
++}) {
++  const gt = useGT();
++  const locale = useLocale();
++  const m = useMessages();
++  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
++  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
++  const color = driverColor(summary.driver);
++  const providerTitle = summary.driver === "antigravity" ? gt`Gemini` : summary.label;
++  const rows = summary.windows.map((window) => {
++    const remaining = Math.max(0, Math.min(100, Math.round(window.remainingPercent)));
++    const used = 100 - remaining;
++    const elapsed = windowElapsedPercent(window, now);
++    const runOut = weeklyRunOutAt(window, used, now);
++    const nextReset = window.resets.find((reset) => reset.at > now);
++    const countdown = nextReset ? formatResetCountdown(nextReset.at, now, gt) : null;
++    const resetClock = nextReset
++      ? formatUpcomingTimestamp(
++          new Date(nextReset.at).toISOString(),
++          timestampFormat,
++          now,
++          undefined,
++          m,
++        )
++      : null;
++    const shortLabel = shortWindowLabel(window, summary.scopedIds.has(window.id), gt);
++    const runOutFormatted = runOut !== null ? formatRunOutDayPart(runOut, locale, gt) : null;
++    const paceLine = runOutFormatted
++      ? {
++          text: gt`At this pace, runs out ${{ when: runOutFormatted.short }} (~${{ clock: runOutFormatted.clock }})`,
++          warning: true,
++        }
++      : window.kind === "weekly" && nextReset !== undefined && remaining > 0
++        ? {
++            text: gt`~${{ perDay: Math.round(remaining / Math.max(1, (nextReset.at - now) / (24 * 60 * 60_000))) }}%/day budget until reset`,
++            warning: false,
++          }
++        : null;
++    return {
++      window,
++      shortLabel,
++      remaining,
++      used,
++      elapsed,
++      countdown,
++      resetClock,
++      paceLine,
++      displayed: usageLimitDisplayPercent(remaining, showUsed),
++      percentColor: quotaPercentColor(color, remaining),
++    };
++  });
++  const resetLines = rows.flatMap((row) =>
++    row.resetClock
++      ? [
++          {
++            key: row.window.id,
++            text: gt`${{ window: row.shortLabel }} · resets ${{ when: row.resetClock }}`,
++          },
++        ]
++      : [],
++  );
++  const paceLines = rows.flatMap((row) =>
++    row.paceLine ? [{ key: `${row.window.id}:pace`, ...row.paceLine }] : [],
++  );
++  const ariaParts = rows.map((row) =>
++    showUsed
++      ? gt`${{ label: row.window.label }}: ${{ used: row.used }}% used`
++      : gt`${{ label: row.window.label }}: ${{ remaining: row.remaining }}% left`,
++  );
++  return (
++    <SharedTooltipTrigger
++      side="right"
++      label={
++        <div className="flex flex-col gap-0.5 text-left tabular-nums">
++          <div className="flex items-center gap-1.5 font-medium">
++            <span>{providerTitle}</span>
++            {isBest ? (
++              <span className="text-2xs font-normal text-success-foreground">
++                {gt`· Best headroom`}
++              </span>
++            ) : null}
++          </div>
++          {resetLines.map((line) => (
++            <div key={line.key} className="text-muted-foreground">
++              {line.text}
++            </div>
++          ))}
++          {paceLines.map((line) => (
++            <div
++              key={line.key}
++              className={line.warning ? "text-warning-foreground" : "text-muted-foreground"}
++            >
++              {line.text}
++            </div>
++          ))}
++        </div>
++      }
++      render={
++        <div
++          role="img"
++          aria-label={[providerTitle, ...ariaParts].join(", ")}
++          className="grid cursor-default grid-cols-[0.75rem_1fr] items-start gap-2 whitespace-nowrap"
++        />
++      }
++    >
++      <span className="relative mt-0.5 inline-flex items-center justify-center">
++        <ProviderMark driver={summary.driver} displayName={summary.displayName} />
++        {isBest ? (
++          <span
++            aria-hidden
++            className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-success ring-1 ring-card"
++          />
++        ) : null}
++      </span>
++      <span className="flex min-w-0 flex-col gap-0.5">
++        {rows.map((row) => (
++          <span
++            key={row.window.id}
++            className="grid grid-cols-[1.4rem_1fr_2.9rem_2.1rem] items-center gap-1.5 text-2xs leading-tight tabular-nums"
++          >
++            <span className="truncate text-muted-foreground">{row.shortLabel}</span>
++            <LimitBar
++              displayed={row.displayed}
++              used={row.used}
++              elapsed={row.elapsed}
++              showUsed={showUsed}
++              color={color}
++            />
++            <span className="text-right text-muted-foreground">{row.countdown ?? ""}</span>
++            <span
++              className={row.remaining <= 15 ? "text-right font-medium" : "text-right"}
++              style={{ color: row.percentColor }}
++            >
++              {gt`${{ used: row.displayed }}%`}
++            </span>
++          </span>
++        ))}
++      </span>
++    </SharedTooltipTrigger>
++  );
++}
++
++/** Provider without rate limits: infinity bar scaled to the current token decade (100K, 1M, …). */
++function UnlimitedProviderRow({
++  provider,
++  weekCost,
++  weekTokens,
++}: {
++  readonly provider: UsageProviderKind;
++  readonly weekCost: number;
++  readonly weekTokens: number;
++}) {
++  const gt = useGT();
++  const locale = useLocale();
++  const presentation = PROVIDER_PRESENTATION[provider];
++  const color = driverColor(presentation.driverKind);
++  const scale = tokenMilestoneScale(weekTokens);
++  const fill =
++    weekTokens <= 0 || scale <= 0
++      ? 0
++      : Math.max(2, Math.min(100, Math.round((weekTokens / scale) * 100)));
++  const displayValue = formatTokens(weekTokens, locale);
++  const tooltipLine = gt`${{ count: formatCount(weekTokens, locale) }} tokens · ${{ money: formatMoney(weekCost, locale) }}`;
++  const ariaLabel = `${presentation.label}: ${tooltipLine}`;
++  return (
++    <SharedTooltipTrigger
++      side="right"
++      label={
++        <div className="flex flex-col gap-0.5 text-left tabular-nums">
++          <div className="font-medium">{presentation.label}</div>
++          <div>{tooltipLine}</div>
++        </div>
++      }
++      render={
++        <div
++          role="img"
++          aria-label={ariaLabel}
++          className="grid cursor-default grid-cols-[0.75rem_1fr_auto] items-center gap-2 text-xs whitespace-nowrap"
++        />
++      }
++    >
++      <ProviderMark driver={presentation.driverKind} displayName={presentation.label} />
++      <LimitBar displayed={fill} used={fill} color={color} />
++      <span className="min-w-10 text-right tabular-nums">{displayValue}</span>
++    </SharedTooltipTrigger>
++  );
++}
++
++/** Today's calendar window inside a 7-day read, kept stable until the local day changes. */
++function useWeekWindow(now: number): UsageSummaryInput {
++  const [window, setWindow] = useState(() => makeWindow(7, new Date(now), "day"));
++  const fresh = makeWindow(7, new Date(now), "day");
++  if (fresh.untilDay !== window.untilDay || fresh.timeZone !== window.timeZone) {
++    setWindow(fresh);
++    return fresh;
++  }
++  return window;
++}
++
++/** Compact subscription limits card, always in view at the bottom of the sidebar. */
++export const SidebarUsageCard = memo(function SidebarUsageCard() {
++  const gt = useGT();
++  const navigate = useNavigate();
++  const { isMobile, setOpenMobile } = useSidebarMobile();
++  const sidebarVisible = useSidebarVisibility();
++  const now = Date.parse(`${useNowMinute()}:00Z`);
++
++  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
++  const limits = collectLimitPools(collectLimitAccounts(presentations), now).flatMap((pool) => {
++    const summary = summarize(pool);
++    return summary ? [summary] : [];
++  });
++
++  const window = useWeekWindow(now);
++  const { shown, merged: answered, environments } = useUsage(window);
++  const merged = shown?.merged ?? answered;
++  const readable = environments.filter((environment) => environment.canReadDiagnostics);
++  const spendFailed =
++    shown === null &&
++    readable.length > 0 &&
++    readable.every((environment) => environment.error !== null);
++  const canReadSpend = readable.length > 0 && !spendFailed;
++  const readableKey = environmentIdsKey(readable.map((environment) => environment.environmentId));
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- spend has no server push, so re-read it on a timer while visible
++  useEffect(() => {
++    if (!sidebarVisible || readableKey === "") return;
++    const ids = JSON.parse(readableKey) as EnvironmentId[];
++    const tick = () => {
++      if (document.visibilityState !== "visible") return;
++      for (const environmentId of ids) {
++        appAtomRegistry.refresh(
++          serverEnvironment.usageSummary({
++            environmentId,
++            input: usageSummaryInput(
++              window,
++              appAtomRegistry.get(serverEnvironment.usageModelFilterAtom(environmentId)),
++            ),
++          }),
++        );
++      }
++    };
++    tick();
++    const id = globalThis.setInterval(tick, SPEND_REFRESH_MS);
++    document.addEventListener("visibilitychange", tick);
++    return () => {
++      globalThis.clearInterval(id);
++      document.removeEventListener("visibilitychange", tick);
++    };
++  }, [sidebarVisible, readableKey, window]);
++
++  const weekCostOf = (provider: UsageProviderKind) =>
++    merged.providers.find((item) => item.provider === provider)?.costUsd ?? 0;
++  const weekTokensOf = (provider: UsageProviderKind) =>
++    merged.providers.find((item) => item.provider === provider)?.totalTokens ?? 0;
++
++  const spendProviders = providersWithUsage(merged.providers);
++  const limitedDrivers = new Set<string>(limits.map((summary) => summary.driver));
++  const unlimited = spendProviders.filter(
++    (provider) => !limitedDrivers.has(PROVIDER_PRESENTATION[provider].driverKind),
++  );
++
++  // Pick the subscription with the most remaining headroom (calmest pace, highest tightest remaining %).
++  const bestDriver = (() => {
++    if (limits.length < 2) return null;
++    const scored = limits
++      .map((summary) => {
++        const tightest = summary.windows
++          .map((window) => {
++            const remaining = Math.max(0, Math.min(100, Math.round(window.remainingPercent)));
++            const used = 100 - remaining;
++            const elapsed = windowElapsedPercent(window, now);
++            return { remaining, toneRank: TONE_RANK[paceToneOf(used, elapsed, window.kind)] };
++          })
++          .reduce((worst, row) => {
++            if (row.toneRank !== worst.toneRank) return row.toneRank > worst.toneRank ? row : worst;
++            return row.remaining < worst.remaining ? row : worst;
++          });
++        return { driver: summary.driver, ...tightest };
++      })
++      .filter((entry) => entry.remaining >= 20)
++      .toSorted((a, b) => a.toneRank - b.toneRank || b.remaining - a.remaining);
++    return scored[0]?.driver ?? null;
++  })();
++
++  if (!canReadSpend && limits.length === 0) return null;
++
++  const openUsage = () => {
++    if (isMobile) setOpenMobile(false);
++    void navigate({ to: "/usage" });
++  };
++
++  return (
++    <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-2.5 text-sm">
++      <div className="grid grid-cols-[1fr_2.9rem_2.1rem] items-center gap-1.5">
++        <span className="min-w-0 truncate text-xs text-muted-foreground">{gt`Limits`}</span>
++        <span className="flex justify-end">
++          <SharedTooltipTrigger
++            side="right"
++            label={gt`Time until reset`}
++            render={
++              <span className="inline-flex cursor-default items-center text-muted-foreground/70" />
++            }
++          >
++            <RotateCcwIcon aria-hidden className="size-2.5 shrink-0" />
++          </SharedTooltipTrigger>
++        </span>
++        <span className="flex justify-end">
++          <SharedTooltipTrigger
++            side="right"
++            label={gt`Usage`}
++            render={
++              <button
++                type="button"
++                aria-label={gt`Open usage`}
++                onClick={openUsage}
++                className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
++              />
++            }
++          >
++            <ChartNoAxesColumnIcon aria-hidden className="size-3.5" />
++          </SharedTooltipTrigger>
++        </span>
++      </div>
++      {limits.map((summary) => (
++        <ProviderLimitRows
++          key={summary.driver}
++          summary={summary}
++          now={now}
++          isBest={summary.driver === bestDriver}
++        />
++      ))}
++      {unlimited.map((provider) => (
++        <UnlimitedProviderRow
++          key={provider}
++          provider={provider}
++          weekCost={weekCostOf(provider)}
++          weekTokens={weekTokensOf(provider)}
++        />
++      ))}
++    </div>
++  );
++});
+diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
+index 4f56280e..efb1ebc8 100644
+--- a/apps/web/src/rightPanelStore.ts
++++ b/apps/web/src/rightPanelStore.ts
+@@ -325,7 +325,7 @@ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
+ };
+ 
+ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
+-  inlineOpen: true,
++  inlineOpen: false,
+   popoverOpen: false,
+ };
+ 
+@@ -544,7 +544,7 @@ const updateThreadPanelVisibilityMap = (
+ ): Record<string, ThreadPanelVisibility> => {
+   const current = byThreadKey[threadKey] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
+   const next = updater(current);
+-  if (next.inlineOpen && !next.popoverOpen) {
++  if (!next.inlineOpen && !next.popoverOpen) {
+     if (!(threadKey in byThreadKey)) return byThreadKey;
+     const { [threadKey]: _removed, ...rest } = byThreadKey;
+     return rest;
+@@ -955,8 +955,8 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
+             persistedState.threadPanelVisibilityByThreadKey as Record<string, unknown>,
+           ).flatMap(([threadKey, value]) => {
+             if (!value || typeof value !== "object" || !("inlineOpen" in value)) return [];
+-            return value.inlineOpen === false
+-              ? [[threadKey, { inlineOpen: false, popoverOpen: false }]]
++            return value.inlineOpen === true
++              ? [[threadKey, { inlineOpen: true, popoverOpen: false }]]
+               : [];
+           }),
+         )
+@@ -1735,7 +1735,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+         threadPanelVisibilityByThreadKey: Object.fromEntries(
+           Object.entries(state.threadPanelVisibilityByThreadKey).flatMap(
+             ([threadKey, visibility]) =>
+-              visibility.inlineOpen ? [] : [[threadKey, { inlineOpen: false, popoverOpen: false }]],
++              visibility.inlineOpen ? [[threadKey, { inlineOpen: true, popoverOpen: false }]] : [],
+           ),
+         ),
+         terminalObservationsByThreadKey: Object.fromEntries(
