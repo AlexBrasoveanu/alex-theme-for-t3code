@@ -686,7 +686,7 @@ index e2019911..b6ed3534 100644
          {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
 diff --git a/apps/web/src/components/chat/QuickModelDock.tsx b/apps/web/src/components/chat/QuickModelDock.tsx
 new file mode 100644
-index 00000000..16e3824c
+index 00000000..c5f5eb35
 --- /dev/null
 +++ b/apps/web/src/components/chat/QuickModelDock.tsx
 @@ -0,0 +1,412 @@
@@ -746,6 +746,19 @@ index 00000000..16e3824c
 +    ],
 +  },
 +  {
++    driver: "claudeAgent",
++    slots: [
++      {
++        id: "claude-mid",
++        matchers: [(o) => o.slug.includes("sonnet")],
++      },
++      {
++        id: "claude-top",
++        matchers: [(o) => o.slug.includes("opus")],
++      },
++    ],
++  },
++  {
 +    driver: "antigravity",
 +    slots: [
 +      {
@@ -759,19 +772,6 @@ index 00000000..16e3824c
 +          (o) => o.slug.includes("carbon"),
 +          (o) => o.slug.startsWith("gemini-"),
 +        ],
-+      },
-+    ],
-+  },
-+  {
-+    driver: "claudeAgent",
-+    slots: [
-+      {
-+        id: "claude-mid",
-+        matchers: [(o) => o.slug.includes("sonnet")],
-+      },
-+      {
-+        id: "claude-top",
-+        matchers: [(o) => o.slug.includes("opus")],
 +      },
 +    ],
 +  },
