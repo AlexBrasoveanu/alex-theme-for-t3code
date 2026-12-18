@@ -22,7 +22,10 @@
     "claudeAgent": {
       "driver": "claudeAgent",
       "enabled": true,
-      "usageAccess": "allowed"
+      "usageAccess": "allowed",
+      "config": {
+        "autoCompactWindow": "200000"
+      }
     }
   }
 }

@@ -73,6 +73,21 @@ apply_agent_rules() {
   for agy_dir in "$T3_STATE"/providers/antigravity/*(N/); do
     ln -sf "$HOME/.gemini/GEMINI.md" "$agy_dir/GEMINI.md"
   done
+  # Ensure Codex auto-compacts at 200k tokens without touching machine-specific [projects.*] entries.
+  local codex_cfg="$HOME/.codex/config.toml"
+  mkdir -p "${codex_cfg:h}"
+  python3 - "$codex_cfg" <<'PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+text = p.read_text() if p.exists() else ""
+line = "model_auto_compact_token_limit = 200000"
+if re.search(r"(?m)^\s*model_auto_compact_token_limit\s*=", text):
+    text = re.sub(r"(?m)^\s*model_auto_compact_token_limit\s*=.*$", line, text, count=1)
+else:
+    m = re.search(r"(?m)^\[", text)
+    text = (text[:m.start()] + line + "\n\n" + text[m.start():]) if m else (text.rstrip() + ("\n" if text.strip() else "") + line + "\n")
+p.write_text(text)
+PY
   log "✓ Applied global agent token-efficiency rules (Codex, Claude, Antigravity)"
 }
 

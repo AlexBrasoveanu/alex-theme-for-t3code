@@ -53,6 +53,19 @@ function Apply-AgentRules {
       Copy-Item -Force $rulesSrc (Join-Path $_.FullName "GEMINI.md")
     }
   }
+  $codexCfg = Join-Path $env:USERPROFILE ".codex\config.toml"
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $codexCfg) | Out-Null
+  $codexText = if (Test-Path $codexCfg) { Get-Content -Path $codexCfg -Raw } else { "" }
+  $limitLine = "model_auto_compact_token_limit = 200000"
+  if ($codexText -match "(?m)^\s*model_auto_compact_token_limit\s*=") {
+    $codexText = [regex]::Replace($codexText, "(?m)^\s*model_auto_compact_token_limit\s*=.*$", $limitLine, 1)
+  } elseif ($codexText -match "(?m)^\[") {
+    $idx = ([regex]::Match($codexText, "(?m)^\[")).Index
+    $codexText = $codexText.Insert($idx, "$limitLine`r`n`r`n")
+  } else {
+    $codexText = ($codexText.TrimEnd() + $(if ($codexText.Trim()) { "`r`n" } else { "" }) + "$limitLine`r`n")
+  }
+  Set-Content -Path $codexCfg -Value $codexText -NoNewline -Encoding UTF8
   Write-Log "Applied global agent token-efficiency rules (Codex, Claude, Antigravity)"
 }
 

@@ -68,7 +68,7 @@ index 43b91ff6..7bec16d3 100644
                                </div>
                              )}
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 40a4e252..8af284c2 100644
+index 40a4e252..64c28fff 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -261,7 +261,11 @@ import {
@@ -136,7 +136,7 @@ index 40a4e252..8af284c2 100644
        />
      </RuntimeModeLimitsTargetContext>
    );
-@@ -4891,83 +4906,226 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -4891,83 +4906,231 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
              // A model download reports in this footer, and its failure opens the setup dialog from it.
              speechDownload === null &&
              !speechInput.setup.open ? null : (
@@ -213,6 +213,11 @@ index 40a4e252..8af284c2 100644
 +                                  formattingLocale,
 +                                )
 +                              : null;
++                          const usedTokens = contextWindow?.usedTokens ?? 0;
++                          const isContextHigh =
++                            (usedPercent !== null && usedPercent >= 85) || usedTokens >= 350_000;
++                          const isContextWarn =
++                            (usedPercent !== null && usedPercent >= 70) || usedTokens >= 200_000;
 +                          return (
 +                            <SharedTooltipTrigger
 +                              side="top"
@@ -252,9 +257,9 @@ index 40a4e252..8af284c2 100644
 +                                  type="button"
 +                                  size="xs"
 +                                  variant={
-+                                    usedPercent !== null && usedPercent >= 85
++                                    isContextHigh
 +                                      ? "ghost-destructive"
-+                                      : usedPercent !== null && usedPercent >= 70
++                                      : isContextWarn
 +                                        ? "ghost-warning"
 +                                        : "ghost-muted"
 +                                  }
