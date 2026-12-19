@@ -82,15 +82,15 @@ După ce se termină build-ul, **o singură dată** în T3 Code:
 
 ### macOS
 ```sh
-cd ~/.alex-theme-for-t3code && git pull && ./install.sh --force --apply-settings
+cd ~/.alex-theme-for-t3code && git pull && ./install.sh --force --apply-settings --auto-update
 ```
 
 ### Windows (PowerShell)
 ```powershell
-cd "$env:USERPROFILE\.alex-theme-for-t3code"; git pull; .\install.ps1 -Force -ApplySettings
+cd "$env:USERPROFILE\.alex-theme-for-t3code"; git pull; .\install.ps1 -Force -ApplySettings -AutoUpdate
 ```
 
-*(T3 Code se reîncarcă automat imediat ce build-ul nou e gata, iar badge-ul din dreapta-sus dispare.)*
+*(T3 Code se reîncarcă automat imediat ce build-ul nou e gata, badge-ul din dreapta-sus dispare, iar `--auto-update` / `-AutoUpdate` reîmprospătează automat și task-ul de fundal — LaunchAgent pe macOS / Scheduled Task pe Windows.)*
 
 ---
 
