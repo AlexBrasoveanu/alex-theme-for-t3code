@@ -170,7 +170,7 @@ install_agent() {
     <string>$(xml_escape "$APP")/Contents/Info.plist</string>
     <string>$(xml_escape "$T3_STATE")/desktop-last-started-version</string>
   </array>
-  <key>StartInterval</key><integer>3600</integer>
+  <key>StartInterval</key><integer>21600</integer>
   <key>RunAtLoad</key><true/>
   <key>LowPriorityIO</key><true/>
   <key>Nice</key><integer>10</integer>

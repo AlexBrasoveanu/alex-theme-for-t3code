@@ -106,8 +106,8 @@ cd "$env:USERPROFILE\.alex-theme-for-t3code"; git pull; .\install.ps1 -Force -Ap
 ---
 
 ## Auto-update (cum funcționează)
-- **macOS:** un LaunchAgent (`dev.alex-theme-for-t3code.update`) urmărește versiunea aplicației T3 Code și rulează la fiecare oră — rebuilduiește automat tema când se actualizează T3 Code și verifică dacă există un commit nou pe `origin/main`. Log: `~/.alex-theme-for-t3code/update.log`.
-- **Windows:** un Scheduled Task (`AlexThemeForT3CodeUpdate`) rulează la logon și la fiecare oră pentru rebuild automat la update-urile T3 Code și verificarea versiunii noi pe Git.
+- **macOS:** un LaunchAgent (`dev.alex-theme-for-t3code.update`) urmărește versiunea aplicației T3 Code și rulează la fiecare 6 ore (complet în fundal) — rebuilduiește automat tema când se actualizează T3 Code și verifică dacă există un commit nou pe `origin/main`. Log: `~/.alex-theme-for-t3code/update.log`.
+- **Windows:** un Scheduled Task (`AlexThemeForT3CodeUpdate`) rulează silențios în fundal (`conhost.exe --headless`) la logon și la fiecare 6 ore pentru rebuild automat la update-urile T3 Code și verificarea versiunii noi pe Git.
 
 ---
 

@@ -2,7 +2,7 @@
 # Usage:
 #   .\install.ps1                     install or update for current T3 Code version
 #   .\install.ps1 -Force              rebuild even if already up to date
-#   .\install.ps1 -AutoUpdate         register hourly Windows Scheduled Task for updates & Git checks
+#   .\install.ps1 -AutoUpdate         register Windows Scheduled Task (logon + every 6h, silent)
 #   .\install.ps1 -RemoveAutoUpdate   remove the Scheduled Task
 #   .\install.ps1 -ApplySettings      copy portable settings from config\ into %USERPROFILE%\.t3\userdata
 #   .\install.ps1 -SaveSettings       snapshot %USERPROFILE%\.t3\userdata settings into config\
@@ -121,11 +121,12 @@ function Write-ThemeMeta {
 
 function Register-AutoUpdateTask {
   $scriptPath = Join-Path $RepoDir "install.ps1"
-  $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`""
-  $triggerHourly = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours 1)
-  $triggerLogon = New-ScheduledTaskTrigger -AtLogOn
-  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($triggerHourly, $triggerLogon) -Force | Out-Null
-  Write-Log "Automatic updates & Git checks enabled (Scheduled Task: $TaskName)"
+  $action = New-ScheduledTaskAction -Execute "conhost.exe" -Argument "--headless powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`""
+  $triggerPeriodic = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours 6)
+  $triggerLogon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($triggerPeriodic, $triggerLogon) -Settings $settings -Force -ErrorAction Stop | Out-Null
+  Write-Log "Automatic updates & Git checks enabled (Scheduled Task: $TaskName, logon + every 6h, silent)"
 }
 
 if ($RemoveAutoUpdate) {
