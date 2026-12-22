@@ -162,6 +162,11 @@ if (($Current -eq $Version) -and (Test-Path (Join-Path $Front "index.html")) -an
   exit 0
 }
 
+if (-not (Get-Command "vp" -ErrorAction SilentlyContinue)) {
+  $vpEnv = Join-Path $env:APPDATA "vite-plus\env.ps1"
+  if (Test-Path $vpEnv) { . $vpEnv }
+}
+
 foreach ($cmd in @("vp", "git", "python")) {
   if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
     throw "Required tool '$cmd' is missing from PATH."
@@ -175,12 +180,17 @@ if (-not (Test-Path (Join-Path $Src ".git"))) {
   git -C $Src remote add origin $Upstream
 }
 
-git -C $Src fetch -q --depth 1 origin tag $Tag
-if ($LASTEXITCODE -ne 0) { throw "No release tag $Tag found in T3 Code repository." }
+git -C $Src rev-parse -q --verify "refs/tags/$Tag" *> $null
+if ($LASTEXITCODE -ne 0) {
+  git -C $Src fetch -q --depth 1 origin tag $Tag
+  if ($LASTEXITCODE -ne 0) { throw "No release tag $Tag found in T3 Code repository." }
+}
 
 git -C $Src checkout -q -f --detach $Tag
 git -C $Src clean -q -fd
-git -C $Src apply --3way $Patch
+$NormalizedPatch = Join-Path $Work "alex-theme.lf.patch"
+[System.IO.File]::WriteAllText($NormalizedPatch, ([System.IO.File]::ReadAllText($Patch) -replace "`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
+git -C $Src apply --3way $NormalizedPatch
 if ($LASTEXITCODE -ne 0) {
   git -C $Src checkout -q -f --detach $Tag
   git -C $Src clean -q -fd
@@ -191,13 +201,18 @@ git -C $Src -c user.name=alex-theme-for-t3code -c user.email=alex-theme-for-t3co
 
 Write-Log "Installing dependencies..."
 Push-Location $Src
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 try {
   vp i *> $null
   if ($LASTEXITCODE -ne 0) { throw "vp i failed." }
-} finally { Pop-Location }
+} finally {
+  $ErrorActionPreference = $prevEap
+  Pop-Location
+}
 
 Write-Log "Adding translations..."
-$pyScript = @"
+$pyScript = @'
 import json, sys
 src, keys_path = sys.argv[1], sys.argv[2]
 keys = json.load(open(keys_path, encoding="utf-8"))
@@ -212,16 +227,21 @@ for loc, vals in keys.items():
     raw = raw[:-1].rstrip() + ",\n" + body + "\n}\n"
     json.loads(raw)
     open(path, "w", encoding="utf-8").write(raw)
-"@
-python -c $pyScript $Src $I18nKeys
+'@
+$pyScript | python - $Src $I18nKeys
 if ($LASTEXITCODE -ne 0) { throw "Failed to add translations." }
 
 Write-Log "Building frontend..."
 Push-Location $Web
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 try {
   vp build *> $null
   if ($LASTEXITCODE -ne 0) { throw "vp build failed." }
-} finally { Pop-Location }
+} finally {
+  $ErrorActionPreference = $prevEap
+  Pop-Location
+}
 
 Write-Log "Installing frontend..."
 if (Test-Path (Join-Path $Front "index.html")) {
