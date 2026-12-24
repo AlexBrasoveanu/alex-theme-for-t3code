@@ -17,7 +17,7 @@ Temă custom, optimizată pentru **subscriptions (Codex, Claude, Gemini)**, împ
     - **Rândul 2:** Selector rapid auto-updating (2 modele per provider cu iconițele de brand) · Thinking inteligent (3 niveluri directe + dropdown `▾` pentru restul) · picker-ul nativ complet `⋯`.
   - Orice chat/thread nou pornește automat pe thinking **Med (Medium)**, indiferent de provider.
 - **Notificare automată în aplicație:**
-  - Când există un commit mai nou pe Git, apare automat în **dreapta-sus a ferestrei** badge-ul **`New version available`**.
+  - Când există un commit mai nou pe Git, apare automat în **dreapta-sus a ferestrei** badge-ul clicabil **`New version available`** — un click pornește automat `git pull` + rebuild în terminalul integrat (sau copiază comanda în clipboard dacă ești pe un thread fără terminal local).
 - **Setări portabile (`config/`):**
   - `config/client-settings.json`, `config/settings.json`, `config/keybindings.json` (fără secrete, tokeni sau date specifice mașinii).
 

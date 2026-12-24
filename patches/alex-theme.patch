@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 43b91ff6..7bec16d3 100644
+index 43b91ff6..fc85a124 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -1,11 +1,8 @@
@@ -23,15 +23,51 @@ index 43b91ff6..7bec16d3 100644
  import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
  import { isEditableFocused } from "../lib/editableFocus";
  import { hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
-@@ -3968,6 +3964,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2313,6 +2309,22 @@ export default function ChatView(props: ChatViewProps) {
+     setTerminalUiLaunchContext,
+     setThreadError,
+   });
++  const runThemeUpdateStable = useStableCallback((command: string) => {
++    void runProjectScriptStable(
++      {
++        id: "alex-theme-update",
++        name: "Alex Theme update",
++        command,
++        icon: "play",
++        runOnWorktreeCreate: false,
++      },
++      {
++        preferNewTerminal: true,
++        rememberAsLastInvoked: false,
++        shellHistory: "preserve",
++      },
++    );
++  });
+   const {
+     saveProjectScript: saveProjectScriptStable,
+     updateProjectScript: updateProjectScriptStable,
+@@ -3959,6 +3971,12 @@ export default function ChatView(props: ChatViewProps) {
+     />
+   );
+   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
++  const canRunLocalThemeUpdate =
++    canOperateTerminal &&
++    activeThreadId !== null &&
++    activeThread !== undefined &&
++    activeProject !== null &&
++    (primaryEnvironment === null || environmentId === primaryEnvironment.environmentId);
+   const panelLayoutControls = (
+     <WorkspaceTitlebarControls
+       showMaximizeControl={!shouldUsePlanSidebarSheet}
+@@ -3968,6 +3986,7 @@ export default function ChatView(props: ChatViewProps) {
        onToggleMaximized={toggleRightPanelMaximizedStable}
        maximizeShortcutLabel={rightPanelMaximizeShortcutLabel}
      >
-+      <ThemeUpdateBadge />
++      <ThemeUpdateBadge onRunUpdate={canRunLocalThemeUpdate ? runThemeUpdateStable : undefined} />
        {panelToggleControls}
      </WorkspaceTitlebarControls>
    );
-@@ -4420,6 +4417,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4420,6 +4439,7 @@ export default function ChatView(props: ChatViewProps) {
                                  projectName={activeProject?.title}
                                  compactThreadUnavailable={compactThreadUnavailable}
                                  compactDisabled={compactDisabled}
@@ -39,7 +75,7 @@ index 43b91ff6..7bec16d3 100644
                                  resolvedTheme={resolvedTheme}
                                  settings={settings}
                                  keybindings={keybindings}
-@@ -4539,27 +4537,6 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4539,27 +4559,6 @@ export default function ChatView(props: ChatViewProps) {
                                        : undefined
                                    }
                                    availableEnvironments={logicalProjectEnvironments}
@@ -1109,29 +1145,54 @@ index 00000000..c5f5eb35
 +});
 diff --git a/apps/web/src/components/chat/ThemeUpdateBadge.tsx b/apps/web/src/components/chat/ThemeUpdateBadge.tsx
 new file mode 100644
-index 00000000..009e7887
+index 00000000..2dcb218e
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThemeUpdateBadge.tsx
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,175 @@
 +import { useGT } from "gt-react";
-+import { ArrowDownCircleIcon, XIcon } from "lucide-react";
++import { ArrowDownCircleIcon, LoaderCircleIcon, XIcon } from "lucide-react";
 +import { memo, useEffect, useState } from "react";
 +
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { toastManager } from "../ui/toast";
 +
 +interface ThemeMeta {
 +  readonly localCommit?: string;
 +  readonly remoteCommit?: string;
 +  readonly hasRemoteUpdate?: boolean;
++  readonly platform?: string;
++  readonly updateCommand?: string;
++}
++
++interface ThemeUpdateBadgeProps {
++  readonly onRunUpdate?: ((command: string) => void) | undefined;
 +}
 +
 +const POLL_INTERVAL_MS = 5 * 60_000;
++const UPDATING_RESET_MS = 90_000;
++
++function resolveUpdateCommand(meta: ThemeMeta): string {
++  const configured = meta.updateCommand?.trim();
++  if (configured) return configured;
++
++  const isWindows =
++    meta.platform === "win32" ||
++    (typeof navigator !== "undefined" && /windows|win32/i.test(navigator.userAgent));
++  if (isWindows) {
++    // oxlint-disable-next-line t3code/no-untranslated-copy -- PowerShell update command, not UI copy
++    return 'Set-Location "$env:USERPROFILE\\.alex-theme-for-t3code"; git pull; if ($LASTEXITCODE -eq 0) { .\\install.ps1 -Force -ApplySettings -AutoUpdate }';
++  }
++  return "cd ~/.alex-theme-for-t3code && git pull && ./install.sh --force --apply-settings --auto-update";
++}
 +
 +/** Top-right window badge shown when a newer Alex Theme commit is available on Git. */
-+export const ThemeUpdateBadge = memo(function ThemeUpdateBadge() {
++export const ThemeUpdateBadge = memo(function ThemeUpdateBadge({
++  onRunUpdate,
++}: ThemeUpdateBadgeProps) {
 +  const gt = useGT();
 +  const [meta, setMeta] = useState<ThemeMeta | null>(null);
 +  const [dismissedCommit, setDismissedCommit] = useState<string | null>(null);
++  const [updatingCommit, setUpdatingCommit] = useState<string | null>(null);
 +
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls local alex-theme-meta.json written by the background Git checker
 +  useEffect(() => {
@@ -1157,12 +1218,64 @@ index 00000000..009e7887
 +    };
 +  }, []);
 +
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the temporary updating indicator if a terminal update fails or is cancelled
++  useEffect(() => {
++    if (!updatingCommit) return;
++    const id = globalThis.setTimeout(() => {
++      setUpdatingCommit(null);
++    }, UPDATING_RESET_MS);
++    return () => globalThis.clearTimeout(id);
++  }, [updatingCommit]);
++
 +  if (!meta?.hasRemoteUpdate) return null;
 +  const remoteCommit = meta.remoteCommit || "latest";
 +  if (dismissedCommit === remoteCommit) return null;
 +
++  const isUpdating = updatingCommit === remoteCommit;
++  const updateCommand = resolveUpdateCommand(meta);
++
++  const handleUpdate = () => {
++    if (isUpdating) return;
++    if (onRunUpdate) {
++      setUpdatingCommit(remoteCommit);
++      onRunUpdate(updateCommand);
++      toastManager.add({
++        type: "info",
++        title: gt`Updating Alex Theme…`,
++        description: gt`Running update in the terminal drawer. T3 Code will reload when finished.`,
++      });
++      return;
++    }
++
++    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
++      void navigator.clipboard.writeText(updateCommand).then(
++        () => {
++          toastManager.add({
++            type: "success",
++            title: gt`Update command copied`,
++            description: gt`Paste and run it in your terminal to update Alex Theme.`,
++          });
++        },
++        () => {
++          toastManager.add({
++            type: "error",
++            title: gt`Could not copy update command`,
++            description: updateCommand,
++          });
++        },
++      );
++      return;
++    }
++
++    toastManager.add({
++      type: "info",
++      title: gt`Run update command in terminal`,
++      description: updateCommand,
++    });
++  };
++
 +  return (
-+    <div className="inline-flex items-center gap-1 rounded-lg bg-muted/85 px-2 py-0.5 text-xs text-foreground ring-1 ring-border/70">
++    <div className="inline-flex items-center gap-0.5 rounded-lg bg-muted/85 px-1.5 py-0.5 text-xs text-foreground ring-1 ring-border/70">
 +      <SharedTooltipTrigger
 +        side="bottom"
 +        label={
@@ -1173,20 +1286,38 @@ index 00000000..009e7887
 +                : gt`New Alex Theme version available on Git`}
 +            </div>
 +            <div className="text-muted-foreground">
-+              {gt`Run git pull && ./install.sh --force (or install.ps1 -Force on Windows)`}
++              {onRunUpdate
++                ? gt`Click to pull & rebuild automatically in the terminal drawer`
++                : gt`Click to copy the update command to clipboard`}
 +            </div>
 +          </div>
 +        }
-+        render={<span className="inline-flex cursor-default items-center gap-1" />}
++        render={
++          <button
++            type="button"
++            disabled={isUpdating}
++            onClick={handleUpdate}
++            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 transition-colors outline-none hover:bg-accent/70 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-wait disabled:opacity-70"
++          />
++        }
 +      >
-+        <ArrowDownCircleIcon aria-hidden className="size-3.5 shrink-0 text-success-foreground" />
-+        <span className="whitespace-nowrap">{gt`New version available`}</span>
++        {isUpdating ? (
++          <LoaderCircleIcon
++            aria-hidden
++            className="size-3.5 shrink-0 animate-spin text-success-foreground"
++          />
++        ) : (
++          <ArrowDownCircleIcon aria-hidden className="size-3.5 shrink-0 text-success-foreground" />
++        )}
++        <span className="whitespace-nowrap">
++          {isUpdating ? gt`Updating…` : gt`New version available`}
++        </span>
 +      </SharedTooltipTrigger>
 +      <button
 +        type="button"
 +        aria-label={gt`Dismiss update notice`}
 +        onClick={() => setDismissedCommit(remoteCommit)}
-+        className="inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
++        className="inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
 +      >
 +        <XIcon aria-hidden className="size-3" />
 +      </button>

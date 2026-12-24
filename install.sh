@@ -131,10 +131,13 @@ write_theme_meta() {
       fi
     fi
   fi
-  local checked_at
+  local checked_at update_cmd escaped_cmd
   checked_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+  update_cmd="cd \"$REPO_DIR\" && git pull && ./install.sh --force --apply-settings --auto-update"
+  escaped_cmd="${update_cmd//\\/\\\\}"
+  escaped_cmd="${escaped_cmd//\"/\\\"}"
   cat >"$FRONT/alex-theme-meta.json" <<EOF
-{"localCommit":"$local_sha","remoteCommit":"$remote_sha","hasRemoteUpdate":$has_update,"checkedAt":"$checked_at"}
+{"localCommit":"$local_sha","remoteCommit":"$remote_sha","hasRemoteUpdate":$has_update,"checkedAt":"$checked_at","platform":"darwin","updateCommand":"$escaped_cmd"}
 EOF
 }
 

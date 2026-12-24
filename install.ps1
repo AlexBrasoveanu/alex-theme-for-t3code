@@ -110,13 +110,16 @@ function Write-ThemeMeta {
       }
     } catch {}
   }
+  $updateCmd = "Set-Location `"$RepoDir`"; git pull; if (`$LASTEXITCODE -eq 0) { .\install.ps1 -Force -ApplySettings -AutoUpdate }"
   $meta = [ordered]@{
     localCommit = $localSha
     remoteCommit = $remoteSha
     hasRemoteUpdate = $hasUpdate
     checkedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    platform = "win32"
+    updateCommand = $updateCmd
   } | ConvertTo-Json -Compress
-  Set-Content -Path (Join-Path $Front "alex-theme-meta.json") -Value $meta -Encoding UTF8
+  [System.IO.File]::WriteAllText((Join-Path $Front "alex-theme-meta.json"), $meta, [System.Text.UTF8Encoding]::new($false))
 }
 
 function Register-AutoUpdateTask {
