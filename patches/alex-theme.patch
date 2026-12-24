@@ -1,12 +1,15 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 43b91ff6..fc85a124 100644
+index b44df176..08e74362 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -1,11 +1,8 @@
- import { m } from "../i18n/messages";
+@@ -2,14 +2,11 @@ import {
+   composerRequiresModifier,
+   composerShortcutEmpty,
+ } from "@t3tools/client-runtime/composer-shortcut-context";
 +import { ThemeUpdateBadge } from "./chat/ThemeUpdateBadge";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
- import { useGT, useMessages, plural, part as gtPart } from "gt-react";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
  import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 -import {
 -  draftRuntimeModeLimitsInstance,
@@ -15,15 +18,15 @@ index 43b91ff6..fc85a124 100644
  import { workspaceAreaProps } from "../lib/workspaceFocus";
  import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
  import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-@@ -244,7 +241,6 @@ import {
+@@ -251,7 +248,6 @@ import {
    useThreadHandoffBannerItem,
  } from "./chat/ThreadHandoffBanner";
  import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 -import { ComposerContextPermissions } from "./ComposerContextPermissions";
  import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
  import { isEditableFocused } from "../lib/editableFocus";
- import { hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
-@@ -2313,6 +2309,22 @@ export default function ChatView(props: ChatViewProps) {
+ import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
+@@ -2394,6 +2390,22 @@ export default function ChatView(props: ChatViewProps) {
      setTerminalUiLaunchContext,
      setThreadError,
    });
@@ -46,7 +49,7 @@ index 43b91ff6..fc85a124 100644
    const {
      saveProjectScript: saveProjectScriptStable,
      updateProjectScript: updateProjectScriptStable,
-@@ -3959,6 +3971,12 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4108,6 +4120,12 @@ export default function ChatView(props: ChatViewProps) {
      />
    );
    const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -59,7 +62,7 @@ index 43b91ff6..fc85a124 100644
    const panelLayoutControls = (
      <WorkspaceTitlebarControls
        showMaximizeControl={!shouldUsePlanSidebarSheet}
-@@ -3968,6 +3986,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4117,6 +4135,7 @@ export default function ChatView(props: ChatViewProps) {
        onToggleMaximized={toggleRightPanelMaximizedStable}
        maximizeShortcutLabel={rightPanelMaximizeShortcutLabel}
      >
@@ -67,7 +70,7 @@ index 43b91ff6..fc85a124 100644
        {panelToggleControls}
      </WorkspaceTitlebarControls>
    );
-@@ -4420,6 +4439,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4571,6 +4590,7 @@ export default function ChatView(props: ChatViewProps) {
                                  projectName={activeProject?.title}
                                  compactThreadUnavailable={compactThreadUnavailable}
                                  compactDisabled={compactDisabled}
@@ -75,7 +78,7 @@ index 43b91ff6..fc85a124 100644
                                  resolvedTheme={resolvedTheme}
                                  settings={settings}
                                  keybindings={keybindings}
-@@ -4539,27 +4559,6 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4691,27 +4711,6 @@ export default function ChatView(props: ChatViewProps) {
                                        : undefined
                                    }
                                    availableEnvironments={logicalProjectEnvironments}
@@ -104,13 +107,13 @@ index 43b91ff6..fc85a124 100644
                                </div>
                              )}
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 40a4e252..64c28fff 100644
+index 48e85614..9b15ebcd 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -261,7 +261,11 @@ import {
-   ComposerRestingImagePreviews,
- } from "./ComposerAttachmentStrip";
- import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+@@ -281,7 +281,11 @@ import {
+   ComposerPrimaryActions,
+   type ComposerStopHandle,
+ } from "./ComposerPrimaryActions";
 -import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 +import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 +import { useFormattingLocale } from "../../i18n/I18nProvider";
@@ -120,10 +123,11 @@ index 40a4e252..64c28fff 100644
  import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
  import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
  import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
-@@ -288,11 +292,18 @@ import { observeResize } from "~/lib/observeResize";
+@@ -307,12 +311,18 @@ import { observeResize } from "~/lib/observeResize";
+ 
  const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
  import { toastManager } from "../ui/toast";
- import { m as resolveMessage } from "../../i18n/messages";
+-
 -import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
 +import {
 +  ArrowRightIcon,
@@ -134,13 +138,13 @@ index 40a4e252..64c28fff 100644
 +} from "lucide-react";
  import { useNavigate } from "@tanstack/react-router";
  import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
- import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
+ import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
  import { Button } from "../ui/button";
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
  import { closeOpenPopups } from "../ui/open-popups";
  import { Spinner } from "../ui/spinner";
  import { useManagedPolicy } from "../../state/managedPolicy";
-@@ -523,6 +534,7 @@ export interface ChatComposerProps {
+@@ -561,6 +571,7 @@ export interface ChatComposerProps {
  
    compactThreadUnavailable: boolean;
    compactDisabled: boolean;
@@ -148,7 +152,7 @@ index 40a4e252..64c28fff 100644
  
    resolvedTheme: "light" | "dark";
    settings: UnifiedSettings;
-@@ -684,6 +696,7 @@ function createComposerCitationVoiceDraft(input: {
+@@ -722,6 +733,7 @@ function createComposerCitationVoiceDraft(input: {
  
  export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
    const gt = useGT();
@@ -156,7 +160,7 @@ index 40a4e252..64c28fff 100644
    const m = useMessages();
    const {
      composerDraftTarget,
-@@ -731,6 +744,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -769,6 +781,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      projectName,
      compactThreadUnavailable,
      compactDisabled,
@@ -164,7 +168,7 @@ index 40a4e252..64c28fff 100644
      resolvedTheme,
      settings,
      keybindings,
-@@ -3199,6 +3213,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3384,6 +3397,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
          onModelPickerOpenChange={setIsComposerModelPickerOpen}
          modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
          getModelDisabledReason={getModelDisabledReason}
@@ -172,7 +176,7 @@ index 40a4e252..64c28fff 100644
        />
      </RuntimeModeLimitsTargetContext>
    );
-@@ -4891,83 +4906,231 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5274,97 +5288,245 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
              // A model download reports in this footer, and its failure opens the setup dialog from it.
              speechDownload === null &&
              !speechInput.setup.open ? null : (
@@ -182,11 +186,24 @@ index 40a4e252..64c28fff 100644
 -                  "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
 -                  pendingUserInputs.length > 0 && "pt-2",
 -                  showMobilePendingAnswerActions &&
+-                    keys.length === 0 &&
 -                    speechInput.state.phase === "idle" &&
 -                    "hidden sm:flex",
 -                )}
 -              >
 -                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+-                {keys.length > 0 ? (
+-                  <Button
+-                    type="button"
+-                    size="xs"
+-                    disabled={duplicateNames || !canStorePastedSecrets || savingKeys}
+-                    onClick={secureKeysStable}
+-                  >
+-                    {keys.length === 1
+-                      ? gt`Secure key`
+-                      : gt`Secure all (${{ count: keys.length }})`}
+-                  </Button>
+-                ) : null}
 +              <div className="flex min-w-0 flex-col">
                  <div
 -                  data-chat-composer-actions="right"
@@ -200,12 +217,25 @@ index 40a4e252..64c28fff 100644
 +                    "flex min-w-0 flex-nowrap items-center justify-between gap-2 overflow-visible px-2 pb-1.5",
 +                    pendingUserInputs.length > 0 && "pt-2",
 +                    showMobilePendingAnswerActions &&
++                      keys.length === 0 &&
 +                      speechInput.state.phase === "idle" &&
 +                      "hidden sm:flex",
 +                  )}
                  >
 +                  <div className="flex min-w-0 items-center gap-1">
 +                    {composerAttachButton}
++                    {keys.length > 0 ? (
++                      <Button
++                        type="button"
++                        size="xs"
++                        disabled={duplicateNames || !canStorePastedSecrets || savingKeys}
++                        onClick={secureKeysStable}
++                      >
++                        {keys.length === 1
++                          ? gt`Secure key`
++                          : gt`Secure all (${{ count: keys.length }})`}
++                      </Button>
++                    ) : null}
 +                    {!compactThreadUnavailable && activeThreadId
 +                      ? (() => {
 +                          const maxTokens =
@@ -368,6 +398,7 @@ index 40a4e252..64c28fff 100644
 +                      onResume={onResume}
 +                      onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
 +                      onInterrupt={handleInterruptPrimaryActionStable}
++                      stopRef={footerStopRef}
 +                      compactBeforeSendTokens={props.resumeCompactionTokens}
 +                      hideCompactToggle={false}
 +                      keepFullHistory={props.keepFullHistory}
@@ -418,6 +449,7 @@ index 40a4e252..64c28fff 100644
 -                    onResume={onResume}
 -                    onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
 -                    onInterrupt={handleInterruptPrimaryActionStable}
+-                    stopRef={footerStopRef}
 -                    compactBeforeSendTokens={props.resumeCompactionTokens}
 -                    hideCompactToggle={false}
 -                    keepFullHistory={props.keepFullHistory}
@@ -557,7 +589,7 @@ index a155da88..861aed8f 100644
        triggerSuffix={effort.suffix}
        triggerDetail={effort.detail}
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
-index e2019911..b6ed3534 100644
+index 6d33b6ab..9c85f888 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.tsx
 +++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
 @@ -18,6 +18,7 @@ import {
@@ -566,9 +598,9 @@ index e2019911..b6ed3534 100644
  import { Badge } from "../ui/badge";
 +import { EllipsisIcon } from "lucide-react";
  import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import { isElementOfAnyWindow } from "~/lib/ownerWindow";
  import { cn } from "~/lib/utils";
- import { useMediaQuery } from "../../hooks/useMediaQuery";
-@@ -130,6 +131,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+@@ -140,6 +141,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     */
    effortColumn?: ReactNode;
    footer?: ReactNode;
@@ -576,7 +608,7 @@ index e2019911..b6ed3534 100644
  }) {
    const composerFloatingLayerProps = useComposerMenuProps();
    const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
-@@ -401,74 +403,80 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+@@ -415,73 +417,79 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
            />
          }
        >
@@ -621,13 +653,12 @@ index e2019911..b6ed3534 100644
 -                acpRegistryAgentId={activeEntry.acpRegistryAgentId}
 -                acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
 -                showBadge={showInstanceBadge}
--                className="size-4"
--                iconClassName={cn("size-4", props.activeProviderIconClassName)}
+-                badgeText={instanceBadgeText}
+-                className="h-4"
+-                size="compact"
+-                // The control's -mx-0.5 on SVGs would let the tab cover more of the logo.
+-                iconClassName={cn("size-4 mx-0!", props.activeProviderIconClassName)}
 -                indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
--                badgeClassName={cn(
--                  "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
--                  size === "xs" && "shadow-none",
--                )}
 -              />
 -            </span>
 -          ) : null}
@@ -692,13 +723,12 @@ index e2019911..b6ed3534 100644
 +                  acpRegistryAgentId={activeEntry.acpRegistryAgentId}
 +                  acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
 +                  showBadge={showInstanceBadge}
-+                  className="size-4"
-+                  iconClassName={cn("size-4", props.activeProviderIconClassName)}
++                  badgeText={instanceBadgeText}
++                  className="h-4"
++                  size="compact"
++                  // The control's -mx-0.5 on SVGs would let the tab cover more of the logo.
++                  iconClassName={cn("size-4 mx-0!", props.activeProviderIconClassName)}
 +                  indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
-+                  badgeClassName={cn(
-+                    "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
-+                    size === "xs" && "shadow-none",
-+                  )}
 +                />
 +              </span>
 +            ) : null}
@@ -1325,10 +1355,10 @@ index 00000000..2dcb218e
 +  );
 +});
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 41d7914b..13dabdb3 100644
+index 28c7d064..5817a3ec 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
-@@ -38,6 +38,7 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
+@@ -39,6 +39,7 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
  import { IssueGlyph } from "../issue/issuePresentation";
  import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
  import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
@@ -1336,14 +1366,14 @@ index 41d7914b..13dabdb3 100644
  import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
  import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
  import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
-@@ -326,6 +327,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+@@ -343,6 +344,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
          <SidebarProviderUpdatePill />
          <SidebarUpdateArchitectureWarning />
        </div>
 +      <SidebarUsageCard />
-       <SidebarUtilityMenu />
-     </SidebarFooter>
-   );
+       <div className={cn(isElectron && "drag-region")}>
+         <SidebarUtilityMenu />
+       </div>
 diff --git a/apps/web/src/components/sidebar/SidebarUsageCard.tsx b/apps/web/src/components/sidebar/SidebarUsageCard.tsx
 new file mode 100644
 index 00000000..63c7b138
@@ -2100,10 +2130,10 @@ index 00000000..63c7b138
 +  );
 +});
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
-index 4f56280e..efb1ebc8 100644
+index a9885f8a..f8f756ae 100644
 --- a/apps/web/src/rightPanelStore.ts
 +++ b/apps/web/src/rightPanelStore.ts
-@@ -325,7 +325,7 @@ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
+@@ -335,7 +335,7 @@ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
  };
  
  const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
@@ -2112,7 +2142,7 @@ index 4f56280e..efb1ebc8 100644
    popoverOpen: false,
  };
  
-@@ -544,7 +544,7 @@ const updateThreadPanelVisibilityMap = (
+@@ -557,7 +557,7 @@ const updateThreadPanelVisibilityMap = (
  ): Record<string, ThreadPanelVisibility> => {
    const current = byThreadKey[threadKey] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
    const next = updater(current);
@@ -2121,7 +2151,7 @@ index 4f56280e..efb1ebc8 100644
      if (!(threadKey in byThreadKey)) return byThreadKey;
      const { [threadKey]: _removed, ...rest } = byThreadKey;
      return rest;
-@@ -955,8 +955,8 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
+@@ -990,8 +990,8 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
              persistedState.threadPanelVisibilityByThreadKey as Record<string, unknown>,
            ).flatMap(([threadKey, value]) => {
              if (!value || typeof value !== "object" || !("inlineOpen" in value)) return [];
@@ -2132,7 +2162,7 @@ index 4f56280e..efb1ebc8 100644
                : [];
            }),
          )
-@@ -1735,7 +1735,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1787,7 +1787,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
          threadPanelVisibilityByThreadKey: Object.fromEntries(
            Object.entries(state.threadPanelVisibilityByThreadKey).flatMap(
              ([threadKey, visibility]) =>
