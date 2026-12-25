@@ -1376,10 +1376,10 @@ index 28c7d064..5817a3ec 100644
        </div>
 diff --git a/apps/web/src/components/sidebar/SidebarUsageCard.tsx b/apps/web/src/components/sidebar/SidebarUsageCard.tsx
 new file mode 100644
-index 00000000..c6899f78
+index 00000000..1f77ba19
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarUsageCard.tsx
-@@ -0,0 +1,708 @@
+@@ -0,0 +1,779 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import {
 +  PROVIDER_DISPLAY_NAMES,
@@ -1409,7 +1409,7 @@ index 00000000..c6899f78
 +import { environmentPresentations } from "../../state/presentation";
 +import { serverEnvironment } from "../../state/server";
 +import { useUsage } from "../../state/usage";
-+import { formatUpcomingTimestamp } from "../../timestampFormat";
++import { resolveHour12 } from "../../timestampFormat";
 +import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 +import { ClaudeAI, OpenAI } from "../Icons";
 +import { providerClients } from "../settings/providerDriverMeta";
@@ -1694,6 +1694,66 @@ index 00000000..c6899f78
 +  return formatDuration(diffMs, m);
 +}
 +
++/** Human-readable full duration for tooltips, e.g. `3 hours and 40 minutes` or `4 days and 18 hours`. */
++function formatLongDuration(diffMs: number, gt: ReturnType<typeof useGT>): string | null {
++  if (diffMs <= 0) return null;
++  const totalMinutes = Math.max(1, Math.round(diffMs / 60_000));
++  const days = Math.floor(totalMinutes / 1440);
++  const hours = Math.floor((totalMinutes % 1440) / 60);
++  const minutes = totalMinutes % 60;
++  const dayText = days === 1 ? gt`1 day` : days > 1 ? gt`${{ days }} days` : null;
++  const hourText = hours === 1 ? gt`1 hour` : hours > 1 ? gt`${{ hours }} hours` : null;
++  const minuteText = minutes === 1 ? gt`1 minute` : minutes > 1 ? gt`${{ minutes }} minutes` : null;
++
++  if (dayText && hourText) return gt`${{ first: dayText }} and ${{ second: hourText }}`;
++  if (dayText) return dayText;
++  if (hourText && minuteText) return gt`${{ first: hourText }} and ${{ second: minuteText }}`;
++  if (hourText) return hourText;
++  return minuteText;
++}
++
++/** Relative day + clock time for tooltips, e.g. `{ dayPrefix: "today at", clock: "22:40" }`. */
++function formatResetMoment(
++  resetAt: number,
++  now: number,
++  locale: string,
++  hour12: boolean,
++  gt: ReturnType<typeof useGT>,
++): { readonly dayPrefix: string; readonly clock: string } {
++  const date = new Date(resetAt);
++  const nowDate = new Date(now);
++  const startOfToday = new Date(
++    nowDate.getFullYear(),
++    nowDate.getMonth(),
++    nowDate.getDate(),
++  ).getTime();
++  const startOfResetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
++  const dayDiff = Math.round((startOfResetDay - startOfToday) / (24 * 60 * 60_000));
++
++  let clock: string;
++  let weekday: string;
++  try {
++    clock = new Intl.DateTimeFormat(locale, {
++      hour: "2-digit",
++      minute: "2-digit",
++      hour12,
++    }).format(date);
++    weekday = new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
++  } catch {
++    clock = new Intl.DateTimeFormat("en-US", {
++      hour: "2-digit",
++      minute: "2-digit",
++      hour12,
++    }).format(date);
++    weekday = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(date);
++  }
++
++  const dayPrefix =
++    dayDiff === 0 ? gt`today at` : dayDiff === 1 ? gt`tomorrow at` : gt`${{ weekday }} at`;
++
++  return { dayPrefix, clock };
++}
++
 +/** Lucide icon distinguishing session (5h) vs weekly/monthly (7d) quota windows. */
 +function WindowMark({ kind }: { readonly kind: LimitPoolWindow["kind"] }) {
 +  if (kind === "weekly" || kind === "monthly") {
@@ -1755,6 +1815,7 @@ index 00000000..c6899f78
 +  const m = useMessages();
 +  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
 +  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
++  const hour12 = resolveHour12(timestampFormat);
 +  const color = driverColor(summary.driver);
 +  const providerTitle = summary.driver === "antigravity" ? gt`Gemini` : summary.label;
 +  const rows = summary.windows.map((window) => {
@@ -1763,52 +1824,36 @@ index 00000000..c6899f78
 +    const runOut = weeklyRunOutAt(window, used, now);
 +    const nextReset = window.resets.find((reset) => reset.at > now);
 +    const countdown = nextReset ? formatResetCountdown(nextReset.at, now, m) : null;
-+    const resetClock = nextReset
-+      ? formatUpcomingTimestamp(
-+          new Date(nextReset.at).toISOString(),
-+          timestampFormat,
-+          now,
-+          undefined,
-+          m,
-+        )
-+      : null;
-+    const shortLabel = shortWindowLabel(window, summary.scopedIds.has(window.id), gt);
++    const resetDuration = nextReset ? formatLongDuration(nextReset.at - now, gt) : null;
++    const resetMoment = nextReset ? formatResetMoment(nextReset.at, now, locale, hour12, gt) : null;
++    const isScoped = summary.scopedIds.has(window.id);
++    const shortLabel = shortWindowLabel(window, isScoped, gt);
++    const windowTitle = isScoped
++      ? shortLabel
++      : window.kind === "weekly"
++        ? gt`${{ short: shortLabel }} weekly`
++        : window.kind === "monthly"
++          ? gt`${{ short: shortLabel }} monthly`
++          : gt`${{ short: shortLabel }} session`;
 +    const runOutFormatted = runOut !== null ? formatRunOutDayPart(runOut, locale, gt) : null;
-+    const paceLine = runOutFormatted
-+      ? {
-+          text: gt`At this pace, runs out ${{ when: runOutFormatted.short }} (~${{ clock: runOutFormatted.clock }})`,
-+          warning: true,
-+        }
-+      : window.kind === "weekly" && nextReset !== undefined && remaining > 0
-+        ? {
-+            text: gt`~${{ perDay: Math.round(remaining / Math.max(1, (nextReset.at - now) / (24 * 60 * 60_000))) }}%/day budget until reset`,
-+            warning: false,
-+          }
-+        : null;
++    const paceWarning = runOutFormatted
++      ? gt`Runs out ${{ when: runOutFormatted.short }} (~${{ clock: runOutFormatted.clock }}) at this pace`
++      : null;
 +    return {
 +      window,
-+      shortLabel,
++      windowTitle,
 +      remaining,
 +      used,
 +      countdown,
-+      resetClock,
-+      paceLine,
++      resetDuration,
++      resetMoment,
++      paceWarning,
 +      displayed: usageLimitDisplayPercent(remaining, showUsed),
 +      percentColor: quotaPercentColor(color, remaining),
 +    };
 +  });
-+  const resetLines = rows.flatMap((row) =>
-+    row.resetClock
-+      ? [
-+          {
-+            key: row.window.id,
-+            text: gt`${{ window: row.shortLabel }} · resets ${{ when: row.resetClock }}`,
-+          },
-+        ]
-+      : [],
-+  );
-+  const paceLines = rows.flatMap((row) =>
-+    row.paceLine ? [{ key: `${row.window.id}:pace`, ...row.paceLine }] : [],
++  const paceWarnings = rows.flatMap((row) =>
++    row.paceWarning ? [{ key: `${row.window.id}:pace`, text: row.paceWarning }] : [],
 +  );
 +  const ariaParts = rows.map((row) =>
 +    showUsed
@@ -1819,28 +1864,54 @@ index 00000000..c6899f78
 +    <SharedTooltipTrigger
 +      side="right"
 +      label={
-+        <div className="flex flex-col gap-0.5 text-left tabular-nums">
-+          <div className="flex items-center gap-1.5 font-medium">
-+            <span>{providerTitle}</span>
++        <div className="flex min-w-56 flex-col gap-1.5 text-left tabular-nums">
++          <div className="flex items-center justify-between gap-2">
++            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
++              <ProviderMark driver={summary.driver} displayName={summary.displayName} />
++              <span>{providerTitle}</span>
++            </span>
 +            {isBest ? (
-+              <span className="text-2xs font-normal text-success-foreground">
-+                {gt`· Best headroom`}
++              <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-2xs font-medium text-success-foreground">
++                {gt`Most available`}
 +              </span>
 +            ) : null}
 +          </div>
-+          {resetLines.map((line) => (
-+            <div key={line.key} className="text-muted-foreground">
-+              {line.text}
-+            </div>
-+          ))}
-+          {paceLines.map((line) => (
-+            <div
-+              key={line.key}
-+              className={line.warning ? "text-warning-foreground" : "text-muted-foreground"}
-+            >
-+              {line.text}
-+            </div>
-+          ))}
++          <div className="h-px bg-border/60" />
++          <div className="flex flex-col gap-1.5">
++            {rows.map((row) => (
++              <div key={row.window.id} className="flex flex-col gap-0.5">
++                <div className="flex items-center justify-between gap-3 text-xs leading-tight">
++                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
++                    <WindowMark kind={row.window.kind} />
++                    <span>{row.windowTitle}</span>
++                  </span>
++                  <span className="font-medium" style={{ color: row.percentColor }}>
++                    {showUsed
++                      ? gt`${{ used: row.used }}% used`
++                      : gt`${{ remaining: row.remaining }}% left`}
++                  </span>
++                </div>
++                {row.resetDuration && row.resetMoment ? (
++                  <div className="pl-4 text-2xs leading-snug text-muted-foreground">
++                    {gt`Resets in`}{" "}
++                    <span className="font-medium text-foreground">{row.resetDuration}</span>
++                    <span>{gt`, ${{ when: row.resetMoment.dayPrefix }}`}</span>{" "}
++                    <span className="font-medium text-foreground">{row.resetMoment.clock}</span>
++                  </div>
++                ) : null}
++              </div>
++            ))}
++          </div>
++          {paceWarnings.length > 0 ? (
++            <>
++              <div className="h-px bg-border/60" />
++              {paceWarnings.map((line) => (
++                <div key={line.key} className="text-2xs text-warning-foreground">
++                  {line.text}
++                </div>
++              ))}
++            </>
++          ) : null}
 +        </div>
 +      }
 +      render={
