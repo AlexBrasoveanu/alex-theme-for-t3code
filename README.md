@@ -7,7 +7,7 @@ Temă custom, optimizată pentru **subscriptions (Codex, Claude, Gemini)**, împ
 ## Ce include
 - **Sidebar Usage Card (Compact A1):**
   - Culori de brand pentru **Codex** (`#10a37f`), **Claude** (`#d97757`) și **Gemini** (`#4285f4`).
-  - Bare subțiri solide (fără hașură, track gri închis pentru dark mode), iconițe Lucide pentru `5h` (`Timer`) și `7d` (`CalendarDays`), procentaj (cu tranziție lină spre roșu sub 30%) urmat de countdown-ul de resetare, și separator fin între provideri.
+  - Bare subțiri solide (fără hașură, track gri închis pentru dark mode), iconițe Lucide pentru `5h` (`Timer`) și `7d` (`CalendarDays`), procentaj (cu tranziție lină spre roșu sub 30%) urmat de countdown-ul de resetare (cu etichetă `↻ Reset in` în header), și separator fin între provideri.
   - Indicator „Best headroom” pe providerul cu cea mai multă marjă și tooltip minimal cu ora exactă de reset + buget zilnic.
 - **Chat curat & ergonomic:**
   - Panoul *Thread details* ascuns implicit (`⌘ + Shift + B` / `Ctrl + Shift + B` pentru toggle).
