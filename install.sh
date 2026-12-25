@@ -4,6 +4,7 @@
 #
 #   ./install.sh                       install, or update after a T3 Code update
 #   ./install.sh --force               rebuild even if already up to date
+#   ./install.sh --keep-src            keep ~/.alex-theme-for-t3code/src after build (for debugging)
 #   ./install.sh --auto-update         also rebuild automatically on each new T3 Code version
 #   ./install.sh --remove-auto-update  stop the automatic rebuilds
 #   ./install.sh --apply-settings      copy portable settings from config/ into ~/.t3/userdata
@@ -195,11 +196,13 @@ remove_agent() {
 
 WANT_AGENT=0
 FORCE=0
+KEEP_SRC="${ALEX_THEME_KEEP_SRC:-0}"
 WANT_APPLY_SETTINGS=0
 WANT_SAVE_SETTINGS=0
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
+    --keep-src) KEEP_SRC=1 ;;
     --auto-update) WANT_AGENT=1 ;;
     --remove-auto-update) remove_agent; exit 0 ;;
     --apply-settings) WANT_APPLY_SETTINGS=1 ;;
@@ -241,7 +244,11 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   log "Another update is already running."; exit 0
 fi
 cleanup() {
-  [[ -d "$SRC/.git" ]] && git -C "$SRC" checkout -q -- "${I18N_FILES[@]}" 2>/dev/null || true
+  if [[ "$KEEP_SRC" == "1" ]]; then
+    [[ -d "$SRC/.git" ]] && git -C "$SRC" checkout -q -- "${I18N_FILES[@]}" 2>/dev/null || true
+  elif [[ -n "$SRC" && "$SRC" == "$WORK/src" && -d "$SRC" ]]; then
+    rm -rf "$SRC" 2>/dev/null || true
+  fi
   rmdir "$LOCK" 2>/dev/null || true
 }
 trap cleanup EXIT

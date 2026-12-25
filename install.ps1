@@ -2,6 +2,7 @@
 # Usage:
 #   .\install.ps1                     install or update for current T3 Code version
 #   .\install.ps1 -Force              rebuild even if already up to date
+#   .\install.ps1 -KeepSrc            keep %USERPROFILE%\.alex-theme-for-t3code\src after build (for debugging)
 #   .\install.ps1 -AutoUpdate         register Windows Scheduled Task (logon + every 6h, silent)
 #   .\install.ps1 -RemoveAutoUpdate   remove the Scheduled Task
 #   .\install.ps1 -ApplySettings      copy portable settings from config\ into %USERPROFILE%\.t3\userdata
@@ -9,6 +10,7 @@
 
 param(
   [switch]$Force,
+  [switch]$KeepSrc,
   [switch]$AutoUpdate,
   [switch]$RemoveAutoUpdate,
   [switch]$ApplySettings,
@@ -178,44 +180,47 @@ foreach ($cmd in @("vp", "git", "python")) {
 
 Write-Log "Building Alex Theme for T3 Code $Version (currently built for: $(if ($Current) { $Current } else { 'none' }))"
 
-if (-not (Test-Path (Join-Path $Src ".git"))) {
-  git init -q $Src
-  git -C $Src remote add origin $Upstream
-}
-
-git -C $Src rev-parse -q --verify "refs/tags/$Tag" *> $null
-if ($LASTEXITCODE -ne 0) {
-  git -C $Src fetch -q --depth 1 origin tag $Tag
-  if ($LASTEXITCODE -ne 0) { throw "No release tag $Tag found in T3 Code repository." }
-}
-
-git -C $Src checkout -q -f --detach $Tag
-git -C $Src clean -q -fd
+$keepSrcEnabled = $KeepSrc -or ($env:ALEX_THEME_KEEP_SRC -eq "1")
 $NormalizedPatch = Join-Path $Work "alex-theme.lf.patch"
-[System.IO.File]::WriteAllText($NormalizedPatch, ([System.IO.File]::ReadAllText($Patch) -replace "`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
-git -C $Src apply --3way $NormalizedPatch
-if ($LASTEXITCODE -ne 0) {
+
+try {
+  if (-not (Test-Path (Join-Path $Src ".git"))) {
+    git init -q $Src
+    git -C $Src remote add origin $Upstream
+  }
+
+  git -C $Src rev-parse -q --verify "refs/tags/$Tag" *> $null
+  if ($LASTEXITCODE -ne 0) {
+    git -C $Src fetch -q --depth 1 origin tag $Tag
+    if ($LASTEXITCODE -ne 0) { throw "No release tag $Tag found in T3 Code repository." }
+  }
+
   git -C $Src checkout -q -f --detach $Tag
   git -C $Src clean -q -fd
-  throw "Alex Theme patch does not apply cleanly to T3 Code $Version yet."
-}
-git -C $Src add -A
-git -C $Src -c user.name=alex-theme-for-t3code -c user.email=alex-theme-for-t3code@localhost commit -q --no-verify -m "Alex Theme for $Version"
+  [System.IO.File]::WriteAllText($NormalizedPatch, ([System.IO.File]::ReadAllText($Patch) -replace "`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
+  git -C $Src apply --3way $NormalizedPatch
+  if ($LASTEXITCODE -ne 0) {
+    git -C $Src checkout -q -f --detach $Tag
+    git -C $Src clean -q -fd
+    throw "Alex Theme patch does not apply cleanly to T3 Code $Version yet."
+  }
+  git -C $Src add -A
+  git -C $Src -c user.name=alex-theme-for-t3code -c user.email=alex-theme-for-t3code@localhost commit -q --no-verify -m "Alex Theme for $Version"
 
-Write-Log "Installing dependencies..."
-Push-Location $Src
-$prevEap = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
-try {
-  vp i *> $null
-  if ($LASTEXITCODE -ne 0) { throw "vp i failed." }
-} finally {
-  $ErrorActionPreference = $prevEap
-  Pop-Location
-}
+  Write-Log "Installing dependencies..."
+  Push-Location $Src
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    vp i *> $null
+    if ($LASTEXITCODE -ne 0) { throw "vp i failed." }
+  } finally {
+    $ErrorActionPreference = $prevEap
+    Pop-Location
+  }
 
-Write-Log "Adding translations..."
-$pyScript = @'
+  Write-Log "Adding translations..."
+  $pyScript = @'
 import json, sys
 src, keys_path = sys.argv[1], sys.argv[2]
 keys = json.load(open(keys_path, encoding="utf-8"))
@@ -231,31 +236,37 @@ for loc, vals in keys.items():
     json.loads(raw)
     open(path, "w", encoding="utf-8").write(raw)
 '@
-$pyScript | python - $Src $I18nKeys
-if ($LASTEXITCODE -ne 0) { throw "Failed to add translations." }
+  $pyScript | python - $Src $I18nKeys
+  if ($LASTEXITCODE -ne 0) { throw "Failed to add translations." }
 
-Write-Log "Building frontend..."
-Push-Location $Web
-$prevEap = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
-try {
-  vp build *> $null
-  if ($LASTEXITCODE -ne 0) { throw "vp build failed." }
+  Write-Log "Building frontend..."
+  Push-Location $Web
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    vp build *> $null
+    if ($LASTEXITCODE -ne 0) { throw "vp build failed." }
+  } finally {
+    $ErrorActionPreference = $prevEap
+    Pop-Location
+  }
+
+  Write-Log "Installing frontend..."
+  if (Test-Path (Join-Path $Front "index.html")) {
+    $prev = Join-Path $Work "frontend.previous"
+    if (Test-Path $prev) { Remove-Item -Recurse -Force $prev }
+    Copy-Item -Recurse -Force $Front $prev
+  }
+  if (Test-Path $Front) { Remove-Item -Recurse -Force $Front }
+  Copy-Item -Recurse -Force (Join-Path $Web "dist") $Front
+  Write-ThemeMeta
+  Set-Content -Path $currentFile -Value $Version -Encoding UTF8
 } finally {
-  $ErrorActionPreference = $prevEap
-  Pop-Location
+  if (Test-Path $NormalizedPatch) { Remove-Item -Force $NormalizedPatch -ErrorAction SilentlyContinue }
+  if (-not $keepSrcEnabled -and $Src -and ($Src -eq (Join-Path $Work "src")) -and (Test-Path $Src)) {
+    Remove-Item -Recurse -Force $Src -ErrorAction SilentlyContinue
+  }
 }
-
-Write-Log "Installing frontend..."
-if (Test-Path (Join-Path $Front "index.html")) {
-  $prev = Join-Path $Work "frontend.previous"
-  if (Test-Path $prev) { Remove-Item -Recurse -Force $prev }
-  Copy-Item -Recurse -Force $Front $prev
-}
-if (Test-Path $Front) { Remove-Item -Recurse -Force $Front }
-Copy-Item -Recurse -Force (Join-Path $Web "dist") $Front
-Write-ThemeMeta
-Set-Content -Path $currentFile -Value $Version -Encoding UTF8
 
 Write-Log "Alex Theme installed for T3 Code $Version!"
 if ($AutoUpdate) { Register-AutoUpdateTask }
